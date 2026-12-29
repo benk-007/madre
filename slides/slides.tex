@@ -145,6 +145,7 @@ slow (above p95) & 4.9\,\% \\
 \item = \textbf{3.6$\times$ random}, \textbf{2$\times$} counting calls
 \item Stable over the 5 folds
 \item Top 1\,\% alerts: \hl{49\,\%} are truly slow\\ (9$\times$ the base rate)
+\item Catches \textbf{large} slow requests (PR-AUC 0.33 on the largest quarter), misses small ones that look normal
 \end{itemize}
 \end{columns}
 \end{frame}

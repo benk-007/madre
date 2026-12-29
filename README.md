@@ -26,9 +26,11 @@ Python 3.12:
 ```bash
 python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
 .venv/bin/python build_features.py 0 1 2      # 19 M calls -> 211 k requests (about 4 min)
+.venv/bin/python eda.py 0-1-2                 # exploration: graph sizes, depth, latency tail
 .venv/bin/python analysis.py 0-1-2            # Q1 and Q2
 .venv/bin/python train.py 0-1-2 0.95          # Q3, slow = above the p95 of the service
 .venv/bin/python train.py 0-1-2 0.99          # robustness check, slow = above the p99
+.venv/bin/python errors.py 0-1-2               # error analysis (needs train.py 0.95 first)
 ```
 
 On macOS, LightGBM also needs `brew install libomp`.
@@ -37,8 +39,10 @@ On macOS, LightGBM also needs `brew install libomp`.
 | Step | File | What it does |
 |---|---|---|
 | 1 | `build_features.py` | Reads the CSV files with DuckDB and removes duplicated calls (client and server side). It keeps requests whose root call (`rpcid = 0`) is present, which gives the end-to-end latency and the online service. It then computes the structural features (full graph, and the first two tiers only) and labels a request as slow if its latency is above the p95 of its service. |
-| 2 | `analysis.py` | Q1: Spearman correlation between shape and latency (normalised by service). Q2: slow vs. normal requests (Mann-Whitney test), and the lift of each microservice. |
-| 3 | `train.py` | Q3: time-based cross-validation (5 folds, expanding window, the future is never used to predict the past). It compares logistic regression, random forest and LightGBM (random search), on 4 feature sets: `n_calls` only, early (two first tiers), full shape, and full shape + service. Metrics: PR-AUC, ROC-AUC, F1, and the precision of the top 1 % alerts. |
+| 2 | `eda.py` | Exploration: distribution of graph sizes and depths, compared with Luo et al., and the latency tail of each service. |
+| 3 | `analysis.py` | Q1: Spearman correlation between shape and latency (normalised by service). Q2: slow vs. normal requests (Mann-Whitney test), and the lift of each microservice. |
+| 4 | `train.py` | Q3: time-based cross-validation (5 folds, expanding window, the future is never used to predict the past). It compares logistic regression, random forest and LightGBM (random search), on 4 feature sets: `n_calls` only, early (two first tiers), full shape, and full shape + service. Metrics: PR-AUC, ROC-AUC, F1, and the precision of the top 1 % alerts. |
+| 5 | `errors.py` | Error analysis: which slow requests the shape model catches or misses, by request size and by service. |
 | - | `check.py` | First look at the raw trace. |
 | - | `report/` | 3-page IEEE report (LaTeX source and PDF). |
 | - | `slides/` | Defense slides (LaTeX Beamer source and PDF). |
@@ -56,6 +60,7 @@ These are the best models, with the mean ± std over the 5 time folds (211 k req
 
 Take-away:
 - The full shape of a call graph carries a clear signal about slow requests: its PR-AUC is about 3.6× random and 2× `n_calls` alone.
+- The model catches large slow requests (PR-AUC 0.33 on the largest quarter of the requests). It misses small slow requests, whose shape looks normal.
 - The first two tiers alone carry very little. The shape therefore explains slow requests after they happen (diagnosis), rather than predicting them early.
 
 The detailed metrics are in `results/` and the plots in `figures/`.
