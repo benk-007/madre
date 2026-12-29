@@ -1,0 +1,15 @@
+{
+  "services_median": 9.0,
+  "share_more_than_40_services": 0.039723914771222044,
+  "calls_median": 13.0,
+  "calls_p99": 346.0,
+  "depth_mean": 6.241650266813004,
+  "depth_mode": 3,
+  "share_depth_above_10": 0.16243897362146614,
+  "latency_p50_ms": 47.0,
+  "latency_p99_ms": 851.0,
+  "services": 194,
+  "median_p95_over_p50": 3.4314264333410085,
+  "median_p99_over_p50": 5.896838034576888,
+  "share_services_p99_above_10x_p50": 0.31443298969072164
+}
