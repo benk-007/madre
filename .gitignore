@@ -1,5 +1,7 @@
 # Données brutes et intermédiaires (trop lourdes : à télécharger, voir README)
 MSCallGraph/
+MSResource/
+casper/
 data/
 # Fichiers système macOS (disque exFAT)
 ._*
