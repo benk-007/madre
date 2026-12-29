@@ -1,0 +1,197 @@
+\documentclass[aspectratio=169,11pt]{beamer}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{tikz}
+\graphicspath{{../figures/}}
+
+% ---------- simple clean style ----------
+\definecolor{navy}{HTML}{1F3864}
+\definecolor{accent}{HTML}{C0392B}
+\definecolor{greyt}{HTML}{555555}
+\setbeamercolor{frametitle}{fg=navy}
+\setbeamercolor{title}{fg=navy}
+\setbeamercolor{structure}{fg=navy}
+\setbeamercolor{normal text}{fg=black}
+\setbeamerfont{frametitle}{series=\bfseries,size=\Large}
+\setbeamertemplate{navigation symbols}{}
+\setbeamertemplate{itemize items}[circle]
+\setbeamertemplate{footline}{\hfill\textcolor{greyt}{\scriptsize\insertframenumber/\inserttotalframenumber}\hspace{1em}\vspace{0.6em}}
+\newcommand{\hl}[1]{\textcolor{accent}{\textbf{#1}}}
+\newcommand{\partlabel}[1]{\begin{center}\textcolor{greyt}{\small #1}\end{center}}
+
+\title{Can the Shape of a Call Graph\\Predict Slow Requests?}
+\subtitle{Tail latency prediction on Alibaba's microservice traces}
+\author{Mokhtar Benkirane \and Samah Moumen}
+\institute{MADRE -- M2 Computer Science (RES), Sorbonne Universit\'e}
+\date{January 2027}
+
+\begin{document}
+
+\begin{frame}
+\titlepage
+\end{frame}
+
+% =====================================================================
+% PART 1 -- the problem and the method (5 min)
+% =====================================================================
+
+\begin{frame}{One click, hundreds of calls}
+\begin{columns}[T]
+\column{0.55\textwidth}
+\begin{itemize}
+\item One user request $\rightarrow$ a \textbf{tree of calls} between microservices: its \hl{call graph}
+\item The user waits until the \textbf{whole tree} is done
+\item Users feel the \hl{tail}: the few requests much slower than the others
+\end{itemize}
+\vspace{1em}
+\textcolor{greyt}{Alibaba: $\approx$20\,000 microservices, $>$10\,000 machines}
+\column{0.42\textwidth}
+\centering
+\begin{tikzpicture}[every node/.style={circle,draw=navy,fill=navy!10,minimum size=6mm,inner sep=0pt,font=\scriptsize},level distance=11mm,
+  level 1/.style={sibling distance=18mm}, level 2/.style={sibling distance=8mm}]
+\node {GW}
+  child {node {A} child {node {MC}} child {node {DB}}}
+  child {node {B} child {node {C}} child {node {MC}} child {node {MC}}}
+  child {node {D} child {node {DB}}};
+\end{tikzpicture}\\[0.3em]
+\textcolor{greyt}{\scriptsize gateway $\rightarrow$ microservices $\rightarrow$ caches (MC) / databases (DB)}
+\end{columns}
+\end{frame}
+
+\begin{frame}{What is known, and what is missing}
+\begin{itemize}
+\item Luo et al., \textbf{SoCC 2021} (team that released the trace):
+  \begin{itemize}
+  \item graphs differ a lot, even inside one service
+  \item 5\,\% of microservices are \textbf{shared} by 90\,\% of services
+  \item \textbf{stateful} services (Memcached, databases) are everywhere
+  \end{itemize}
+\item But: everything is described \textbf{on average}, per class of graphs
+\item \hl{Nobody predicts for one single request}
+\end{itemize}
+\vspace{0.8em}
+\begin{block}{Our question}
+From the \textbf{structure of one request's call graph} (size, depth, width, shared and stateful services), can we tell if it will be among the \textbf{5\,\% slowest of its service}?
+\end{block}
+\end{frame}
+
+\begin{frame}{Data: Alibaba Microservices Trace v2021}
+\begin{columns}[T]
+\column{0.5\textwidth}
+\begin{itemize}
+\item Table \texttt{MSCallGraph}: 1 row = 1 call
+\item \texttt{rpcid} is hierarchical: \texttt{0.1.2} is a child of \texttt{0.1} $\Rightarrow$ we \textbf{rebuild each tree}
+\item 3 consecutive files, $\approx$15 min, read with \textbf{DuckDB}
+\end{itemize}
+\column{0.47\textwidth}
+\textbf{Cleaning}\\[0.3em]
+\begin{tabular}{lr}
+\toprule
+raw calls & 19.0\,M \\
+duplicates removed & $-$4.6\,M \\
+requests & 395\,k \\
+with a root call & 56\,\% \\
+\textbf{kept} (194 services) & \textbf{211\,k} \\
+slow (above p95) & 4.9\,\% \\
+\bottomrule
+\end{tabular}
+\end{columns}
+\vspace{0.8em}
+\textcolor{greyt}{\small No root $\Rightarrow$ no end-to-end latency, no label: these requests (fragments lost to sampling) are dropped.}
+\end{frame}
+
+\begin{frame}{Method}
+\begin{columns}[T]
+\column{0.5\textwidth}
+\textbf{Features} (no timing at all)
+\begin{itemize}
+\item \textbf{Full shape} (15): calls, depth, fan-out, calls per type, stateful and hot services
+\item \textbf{Early} (7): only the first 2 tiers, known at the start
+\item \textbf{Baseline}: number of calls only
+\end{itemize}
+\column{0.48\textwidth}
+\textbf{Models}: logistic regression, random forest, LightGBM (random search)\\[0.6em]
+\textbf{Evaluation}
+\begin{itemize}
+\item \hl{time-based} 5-fold cross-validation: never use the future
+\item p95 threshold from training data only
+\item \textbf{PR-AUC}, not accuracy\\ {\small(``never slow'' = 95\,\% accuracy)}
+\end{itemize}
+\end{columns}
+\end{frame}
+
+% =====================================================================
+% PART 2 -- the results (5 min)
+% =====================================================================
+
+\begin{frame}{Q1 \& Q2: what do slow requests look like?}
+\centering
+\includegraphics[width=0.85\textwidth]{slow_vs_normal.png}
+\vspace{0.3em}
+\begin{itemize}
+\item Q1: every shape feature goes up with latency, but \textbf{weakly} (Spearman $\rho \approx 0.12$--$0.15$)
+\item Q2: slow requests have \textbf{2$\times$ more} Memcached and database calls\ldots{} but the \textbf{same share} $\Rightarrow$ they are mostly \hl{bigger}
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Q3: can a model separate slow requests?}
+\begin{columns}[c]
+\column{0.55\textwidth}
+\centering
+\includegraphics[width=\textwidth]{pr_auc_models_0-1-2_p95.png}
+\column{0.43\textwidth}
+\begin{itemize}
+\item Full shape + LightGBM:\\ PR-AUC \hl{0.187 $\pm$ 0.006}
+\item = \textbf{3.6$\times$ random}, \textbf{2$\times$} counting calls
+\item Stable over the 5 folds
+\item Top 1\,\% alerts: \hl{49\,\%} are truly slow\\ (9$\times$ the base rate)
+\end{itemize}
+\end{columns}
+\end{frame}
+
+\begin{frame}{Which features matter, and can we predict early?}
+\begin{columns}[c]
+\column{0.48\textwidth}
+\centering
+\includegraphics[width=0.95\textwidth]{feature_importance_0-1-2_p95.png}
+\column{0.5\textwidth}
+\begin{itemize}
+\item Most useful: \textbf{number of calls}, calls to \textbf{hot} microservices, RPCs, \textbf{fan-out}
+\item \textbf{Early} features (2 first tiers): PR-AUC 0.073 $\approx$ random
+\item[$\Rightarrow$] the shape \hl{explains} slowness, it does \hl{not announce} it early
+\item Same ranking with p99, smaller gain
+\end{itemize}
+\end{columns}
+\end{frame}
+
+\begin{frame}{Limitations and next steps}
+\begin{columns}[T]
+\column{0.5\textwidth}
+\textbf{Limitations}
+\begin{itemize}
+\item 15 min out of 12 h of trace
+\item 44\,\% of requests dropped (no root)
+\item \textbf{CPU load not used}: calls cannot be linked to machines
+\end{itemize}
+\column{0.48\textwidth}
+\textbf{Next steps}
+\begin{itemize}
+\item add microservice CPU usage (MSResource)
+\item partial graphs at several moments: \textit{how early is useful?}
+\item graph neural networks on the raw trees
+\end{itemize}
+\end{columns}
+\vspace{1.2em}
+\begin{block}{Take-home message}
+The \textbf{shape} of a request's call graph, not only the load on the machines, tells us a lot about \textbf{why} it is slow, but most of this signal comes \textbf{once the graph is complete}.
+\end{block}
+\end{frame}
+
+\begin{frame}
+\centering
+{\Large\textcolor{navy}{\textbf{Thank you! Questions?}}}\\[1.5em]
+Code, figures and reproduction: \texttt{github.com/benk-007/madre}\\[0.8em]
+\textcolor{greyt}{\small Reference: S. Luo et al., \emph{Characterizing Microservice Dependency and Performance: Alibaba Trace Analysis}, ACM SoCC 2021.}
+\end{frame}
+
+\end{document}
