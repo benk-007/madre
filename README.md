@@ -41,8 +41,22 @@ On macOS, LightGBM also needs `brew install libomp`.
 | 3 | `train.py` | Q3: time-based cross-validation (5 folds, expanding window, the future is never used to predict the past). It compares logistic regression, random forest and LightGBM (random search), on 4 feature sets: `n_calls` only, early (two first tiers), full shape, and full shape + service. Metrics: PR-AUC, ROC-AUC, F1, and the precision of the top 1 % alerts. |
 | - | `check.py` | First look at the raw trace. |
 
-## Results
-See `results/` (metrics) and `figures/` (plots used in the report).
+## Main results
+These are the best models, with the mean ± std over the 5 time folds (211 k requests). P@1% is the precision of the 1 % most risky requests.
+
+| Features | slow = p95: PR-AUC | P@1% | slow = p99: PR-AUC |
+|---|---|---|---|
+| random | 0.052 | 0.05 | 0.012 |
+| `n_calls` only | 0.092 ± 0.008 | 0.19 | 0.026 ± 0.008 |
+| early (2 first tiers) | 0.073 ± 0.008 | 0.20 | 0.026 ± 0.010 |
+| **full shape (LightGBM)** | **0.187 ± 0.006** | **0.49** | **0.041 ± 0.006** |
+| full shape + service | 0.220 ± 0.005 | 0.57 | 0.050 ± 0.008 |
+
+Take-away:
+- The full shape of a call graph carries a clear signal about slow requests: its PR-AUC is about 3.6× random and 2× `n_calls` alone.
+- The first two tiers alone carry very little. The shape therefore explains slow requests after they happen (diagnosis), rather than predicting them early.
+
+The detailed metrics are in `results/` and the plots in `figures/`.
 
 ## Reference
 S. Luo et al., *Characterizing Microservice Dependency and Performance: Alibaba Trace Analysis*, ACM SoCC 2021, pp. 412-426. doi:10.1145/3472883.3487003
