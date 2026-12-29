@@ -2,7 +2,8 @@
 
 Input  : data/requests_<tag>.parquet  (1 row = 1 request, output of build_features.py)
 Output : results/cv_<tag>_p<q>.csv / .json + figures/*_<tag>_p<q>.png
-Usage  : ~/madre-venv/bin/python train.py 0-1-2 [0.95|0.99]
+Usage  : ~/madre-venv/bin/python train.py 0-1-2 [0.95|0.99] [clean]
+         "clean" drops the requests with merged rpcids found by trace_quality.py
 
 Method
   1. Time-based cross-validation (expanding window): the data are cut in 6 blocks of
@@ -11,8 +12,8 @@ Method
   2. Inside each fold, the last 20 % of the training part is a validation set used for
      early stopping, hyper-parameter search and the F1 decision threshold.
   3. The "slow" threshold (p95 of each service) is computed on the training part only.
-  4. Feature sets    : n_calls only (baseline) | early (first 2 tiers, known at the start)
-                       | full shape | full shape + service id
+  4. Feature sets    : n_calls only (baseline) | early (first 2 tiers)
+                       | full shape | n_calls + service id | full shape + service id
      Models          : logistic regression | random forest | LightGBM (random search)
   5. Metrics         : PR-AUC (main), ROC-AUC, F1, precision of the top 1 % alerts.
 """
@@ -33,7 +34,8 @@ import matplotlib.pyplot as plt
 
 tag = sys.argv[1] if len(sys.argv) > 1 else "0-1-2"
 Q = float(sys.argv[2]) if len(sys.argv) > 2 else 0.95
-OUT = f"{tag}_p{round(Q * 100)}"
+CLEAN = len(sys.argv) > 3 and sys.argv[3] == "clean"
+OUT = f"{tag}_p{round(Q * 100)}" + ("_clean" if CLEAN else "")
 SEED, N_BLOCKS, N_SEARCH = 42, 6, 10
 FIG, RES = Path("figures"), Path("results"); FIG.mkdir(exist_ok=True); RES.mkdir(exist_ok=True)
 rng = np.random.default_rng(SEED)
@@ -42,9 +44,18 @@ SHAPE = ["n_calls", "depth", "n_services", "max_fanout", "mean_fanout", "n_rpc",
          "n_mq", "n_http", "n_user", "n_stateful", "n_hot_calls", "n_hot_services", "frac_missing_name"]
 EARLY = ["e_calls", "e_services", "e_rpc", "e_stateful", "e_mq", "e_http", "e_hot"]
 FEATURE_SETS = {"baseline (n_calls)": ["n_calls"], "early (2 first tiers)": EARLY,
-                "full shape": SHAPE, "full shape + service": SHAPE + ["service_id"]}
+                "full shape": SHAPE, "n_calls + service": ["n_calls", "service_id"],
+                "full shape + service": SHAPE + ["service_id"]}
+# "slow" is defined per service, so a fair baseline must also know the service:
+# 50 calls can be normal for one service and huge for another.
+LABELS = ["n_calls", "early", "shape", "n_calls+svc", "shape+svc"]
 
-df = pd.read_parquet(f"data/requests_{tag}.parquet").sort_values("ts").reset_index(drop=True)
+df = pd.read_parquet(f"data/requests_{tag}.parquet")
+if CLEAN:
+    bad = pd.read_parquet(f"data/conflict_traces_{tag}.parquet").traceid
+    df = df[~df.traceid.isin(bad)]
+    print(f"clean mode: {len(df)} requests left")
+df = df.sort_values("ts").reset_index(drop=True)
 df["service_id"] = df["service"].astype("category").cat.codes
 df["block"] = np.arange(len(df)) * N_BLOCKS // len(df)
 
@@ -131,13 +142,13 @@ plt.rcParams.update({"font.size": 8, "figure.dpi": 150})
 # (a) PR-AUC per feature set and model (mean ± std over folds)
 s = res[res.features != "random"].groupby(["features", "model"], sort=False)["pr_auc"].agg(["mean", "std"]).reset_index()
 models = ["logistic regression", "random forest", "LightGBM (tuned)"]
-fig, ax = plt.subplots(figsize=(3.5, 2.4))
+fig, ax = plt.subplots(figsize=(3.8, 2.4))
 x = np.arange(len(FEATURE_SETS)); w = 0.27
 for j, mo in enumerate(models):
     sub = s[s.model == mo].set_index("features").reindex(FEATURE_SETS.keys())
     ax.bar(x + (j - 1) * w, sub["mean"], w, yerr=sub["std"], capsize=2, label=mo)
 ax.axhline(res[res.features == "random"].pr_auc.mean(), ls="--", c="grey", lw=0.8, label="random")
-ax.set_xticks(x, ["n_calls", "early", "shape", "shape+svc"]); ax.set_ylabel("PR-AUC (5 time folds)")
+ax.set_xticks(x, LABELS, rotation=20, ha="right"); ax.set_ylabel("PR-AUC (5 time folds)")
 ax.legend(fontsize=6); fig.tight_layout(); fig.savefig(FIG / f"pr_auc_models_{OUT}.png"); plt.close(fig)
 
 # (b) PR curves of LightGBM on the last fold
