@@ -1,0 +1,8 @@
+# Données brutes et intermédiaires (trop lourdes : à télécharger, voir README)
+MSCallGraph/
+data/
+# Fichiers système macOS (disque exFAT)
+._*
+.DS_Store
+__pycache__/
+*.pyc
