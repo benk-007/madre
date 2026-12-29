@@ -1,0 +1,119 @@
+{
+  "tag": "0-1-2",
+  "test_tag": "48-49-50",
+  "hours_between": 4.0,
+  "test_requests": 204955,
+  "share_test_requests_in_known_services": 0.9912614964260448,
+  "metrics": [
+    {
+      "label": "threshold of the first period",
+      "features": "n_calls",
+      "base_rate": 0.053282077533421277,
+      "pr_auc": 0.09679185513025239,
+      "roc_auc": 0.6142831985197613,
+      "prec_top1": 0.20827178729689808
+    },
+    {
+      "label": "threshold of the first period",
+      "features": "n_calls + service",
+      "base_rate": 0.053282077533421277,
+      "pr_auc": 0.16612031029231414,
+      "roc_auc": 0.6863106219055806,
+      "prec_top1": 0.4362383062530773
+    },
+    {
+      "label": "threshold of the first period",
+      "features": "shape",
+      "base_rate": 0.053282077533421277,
+      "pr_auc": 0.19120868994645604,
+      "roc_auc": 0.6937233298880836,
+      "prec_top1": 0.5036927621861153
+    },
+    {
+      "label": "threshold of the first period",
+      "features": "shape + service",
+      "base_rate": 0.053282077533421277,
+      "pr_auc": 0.22445319637186267,
+      "roc_auc": 0.7147928949591948,
+      "prec_top1": 0.585425898572132
+    },
+    {
+      "label": "threshold of the test period",
+      "features": "n_calls",
+      "base_rate": 0.04951664664999705,
+      "pr_auc": 0.08625871779625686,
+      "roc_auc": 0.602834780508267,
+      "prec_top1": 0.18463810930576072
+    },
+    {
+      "label": "threshold of the test period",
+      "features": "n_calls + service",
+      "base_rate": 0.04951664664999705,
+      "pr_auc": 0.13751603280665628,
+      "roc_auc": 0.6772095148369869,
+      "prec_top1": 0.37370753323485967
+    },
+    {
+      "label": "threshold of the test period",
+      "features": "shape",
+      "base_rate": 0.04951664664999705,
+      "pr_auc": 0.15866507016118922,
+      "roc_auc": 0.680801367379862,
+      "prec_top1": 0.4396848842934515
+    },
+    {
+      "label": "threshold of the test period",
+      "features": "shape + service",
+      "base_rate": 0.04951664664999705,
+      "pr_auc": 0.18226317196434186,
+      "roc_auc": 0.7042780995792582,
+      "prec_top1": 0.4982767109798129
+    }
+  ],
+  "differences": {
+    "first": [
+      {
+        "a": "shape + service",
+        "b": "n_calls + service",
+        "diff": 0.058332886079548535,
+        "lo": 0.0546113415690629,
+        "hi": 0.062239026805387565,
+        "per_test": [
+          0.058332886079548535
+        ]
+      },
+      {
+        "a": "shape",
+        "b": "n_calls",
+        "diff": 0.09441683481620365,
+        "lo": 0.08774608888967189,
+        "hi": 0.09988668000862742,
+        "per_test": [
+          0.09441683481620365
+        ]
+      }
+    ],
+    "test": [
+      {
+        "a": "shape + service",
+        "b": "n_calls + service",
+        "diff": 0.04474713915768558,
+        "lo": 0.04107403392940888,
+        "hi": 0.04841765611287853,
+        "per_test": [
+          0.04474713915768558
+        ]
+      },
+      {
+        "a": "shape",
+        "b": "n_calls",
+        "diff": 0.07240635236493236,
+        "lo": 0.06603561603936366,
+        "hi": 0.07851447602436568,
+        "per_test": [
+          0.07240635236493236
+        ]
+      }
+    ]
+  }
+}
