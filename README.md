@@ -40,6 +40,8 @@ On macOS, LightGBM also needs `brew install libomp`.
 | 2 | `analysis.py` | Q1: Spearman correlation between shape and latency (normalised by service). Q2: slow vs. normal requests (Mann-Whitney test), and the lift of each microservice. |
 | 3 | `train.py` | Q3: time-based cross-validation (5 folds, expanding window, the future is never used to predict the past). It compares logistic regression, random forest and LightGBM (random search), on 4 feature sets: `n_calls` only, early (two first tiers), full shape, and full shape + service. Metrics: PR-AUC, ROC-AUC, F1, and the precision of the top 1 % alerts. |
 | - | `check.py` | First look at the raw trace. |
+| - | `report/` | 3-page IEEE report (LaTeX source and PDF). |
+| - | `slides/` | Defense slides (LaTeX Beamer source and PDF). |
 
 ## Main results
 These are the best models, with the mean ± std over the 5 time folds (211 k requests). P@1% is the precision of the 1 % most risky requests.
