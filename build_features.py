@@ -97,14 +97,36 @@ SELECT c.traceid,
 FROM calls c GROUP BY c.traceid
 """)
 
+# 5b) Features PRÉCOCES : seulement les appels des 2 premiers niveaux (rpcid '0.x' et '0.x.y' :
+#     la passerelle et le 1er microservice). Ils sont lancés au tout début,
+#     bien AVANT la fin de la requête -> prédiction « à l'avance ». (Le niveau 1 seul
+#     manque dans ~50 % des traces à cause de l'échantillonnage, d'où 2 niveaux.)
+con.execute("""
+CREATE TABLE early AS
+SELECT traceid,
+       count(*)                                         AS e_calls,
+       count(DISTINCT dm)                               AS e_services,
+       count(*) FILTER (WHERE rpctype = 'rpc')          AS e_rpc,
+       count(*) FILTER (WHERE rpctype IN ('mc', 'db'))  AS e_stateful,
+       count(*) FILTER (WHERE rpctype = 'mq')           AS e_mq,
+       count(*) FILTER (WHERE rpctype = 'http')         AS e_http,
+       count(*) FILTER (WHERE dm IN (SELECT dm FROM hot)) AS e_hot
+FROM calls WHERE depth BETWEEN 1 AND 2 GROUP BY traceid
+""")
+
 # 6) Étiquette « lent » par service, puis export
 con.execute(f"""
 CREATE TABLE req AS
 WITH base AS (
   SELECT r.traceid, r.ts, r.service, r.interface, r.latency_ms, f.*
-         EXCLUDE (traceid), fo.max_fanout, fo.mean_fanout
+         EXCLUDE (traceid), fo.max_fanout, fo.mean_fanout,
+         coalesce(e.e_calls, 0) AS e_calls, coalesce(e.e_services, 0) AS e_services,
+         coalesce(e.e_rpc, 0) AS e_rpc, coalesce(e.e_stateful, 0) AS e_stateful,
+         coalesce(e.e_mq, 0) AS e_mq, coalesce(e.e_http, 0) AS e_http,
+         coalesce(e.e_hot, 0) AS e_hot
   FROM roots r JOIN feat f USING (traceid)
   LEFT JOIN fanout fo USING (traceid)
+  LEFT JOIN early e USING (traceid)
   WHERE r.service IS NOT NULL
 ), big AS (
   SELECT service FROM base GROUP BY service HAVING count(*) >= {MIN_REQ}
