@@ -67,7 +67,8 @@
   \item \textbf{stateful} services (Memcached, databases) are everywhere
   \end{itemize}
 \item But: everything is described \textbf{on average}, per class of graphs
-\item \hl{Nobody predicts for one single request}
+\item PERT-GNN (KDD 2023): predicts the \textbf{mean} latency of a request, with resource data
+\item[$\Rightarrow$] \hl{Our angle}: the \textbf{tail} of each service, from \textbf{structure only}
 \end{itemize}
 \vspace{0.8em}
 \begin{block}{Our question}
@@ -97,7 +98,7 @@ slow (above p95) & 4.9\,\% \\
 \end{tabular}
 \end{columns}
 \vspace{0.8em}
-\textcolor{greyt}{\small No root $\Rightarrow$ no end-to-end latency, no label: these requests (fragments lost to sampling) are dropped.}
+\textcolor{greyt}{\small No root $\Rightarrow$ no end-to-end latency, no label: dropped.\\ Known trace errors (Huye et al., ICPE 2024): 34\,\% of kept requests have calls sharing an \texttt{rpcid} $\Rightarrow$ we also test on clean requests only.}
 \end{frame}
 
 \begin{frame}{Method}
@@ -107,7 +108,7 @@ slow (above p95) & 4.9\,\% \\
 \begin{itemize}
 \item \textbf{Full shape} (15): calls, depth, fan-out, calls per type, stateful and hot services
 \item \textbf{Early} (7): only the first 2 tiers, known at the start
-\item \textbf{Baseline}: number of calls only
+\item \textbf{Baselines}: number of calls; number of calls \textbf{+ service} (``slow'' is per service)
 \end{itemize}
 \column{0.48\textwidth}
 \textbf{Models}: logistic regression, random forest, LightGBM (random search)\\[0.6em]
@@ -142,10 +143,11 @@ slow (above p95) & 4.9\,\% \\
 \column{0.43\textwidth}
 \begin{itemize}
 \item Full shape + LightGBM:\\ PR-AUC \hl{0.187 $\pm$ 0.006}
-\item = \textbf{3.6$\times$ random}, \textbf{2$\times$} counting calls
-\item Stable over the 5 folds
+\item = \textbf{3.6$\times$ random}
+\item Fair baseline, calls + service: 0.159 $\rightarrow$ shape + service: \hl{0.217}, better in \textbf{5/5 folds}
+\item Still true on clean requests (0.179 $\rightarrow$ 0.207)
 \item Top 1\,\% alerts: \hl{49\,\%} are truly slow\\ (9$\times$ the base rate)
-\item Catches \textbf{large} slow requests (PR-AUC 0.33 on the largest quarter), misses small ones that look normal
+\item But recall 22\,\%: catches \textbf{large} slow requests, misses small ones that look normal
 \end{itemize}
 \end{columns}
 \end{frame}
@@ -157,10 +159,10 @@ slow (above p95) & 4.9\,\% \\
 \includegraphics[width=0.95\textwidth]{feature_importance_0-1-2_p95.png}
 \column{0.5\textwidth}
 \begin{itemize}
-\item Most useful: \textbf{number of calls}, calls to \textbf{hot} microservices, RPCs, \textbf{fan-out}
-\item \textbf{Early} features (2 first tiers): PR-AUC 0.073, barely above random (0.052)
-\item[$\Rightarrow$] the shape \hl{explains} slowness, it does \hl{not announce} it early
-\item Same ranking with p99, smaller gain
+\item Most useful: \textbf{number of calls}, RPCs, \textbf{fan-out}, calls to \textbf{hot} microservices
+\item \textbf{Early} features (2 first tiers): PR-AUC 0.074, barely above random (0.052)
+\item[$\Rightarrow$] shape is \hl{linked} to slowness, but we found \hl{little early signal}
+\item p99: shape still best, but small gain
 \end{itemize}
 \end{columns}
 \end{frame}
@@ -172,7 +174,9 @@ slow (above p95) & 4.9\,\% \\
 \begin{itemize}
 \item 15 min out of 12 h of trace
 \item 44\,\% of requests dropped (no root)
+\item merged \texttt{rpcid}s (use CASPER)
 \item \textbf{CPU load not used}: calls cannot be linked to machines
+\item not causal: retries add calls
 \end{itemize}
 \column{0.48\textwidth}
 \textbf{Next steps}
@@ -184,7 +188,7 @@ slow (above p95) & 4.9\,\% \\
 \end{columns}
 \vspace{1.2em}
 \begin{block}{Take-home message}
-The \textbf{shape} of a request's call graph, not only the load on the machines, tells us a lot about \textbf{why} it is slow, but most of this signal comes \textbf{once the graph is complete}.
+The \textbf{structure} of a call graph is linked to tail latency \textbf{beyond its size}, mainly for \textbf{large} requests. It flags a small set of high-risk requests but misses most slow ones.
 \end{block}
 \end{frame}
 
