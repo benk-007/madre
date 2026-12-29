@@ -1,9 +1,11 @@
-"""Étape 1 du projet MADRE : des appels bruts aux features par requête.
+"""Step 1: from raw calls to one row of features per request.
 
-Entrée  : MSCallGraph/MSCallGraph_<i>.csv  (1 ligne = 1 appel)
-Sortie  : data/requests_<i>.parquet       (1 ligne = 1 requête)
+Input  : MSCallGraph/MSCallGraph_<i>.csv   (1 row = 1 call)
+Output : data/requests_<i>-<j>-....parquet  (1 row = 1 request)
 
-Usage   : python build_features.py 0        (numéro du fichier de trace)
+Usage  : python build_features.py 0        (one trace file)
+         python build_features.py 0 1 2    (several files read TOGETHER, so a request
+                                            spanning two files is not cut in two)
 """
 import sys
 import time
@@ -11,23 +13,20 @@ from pathlib import Path
 
 import duckdb
 
-# Usage : python build_features.py 0      (un fichier)
-#         python build_features.py 0 1 2  (plusieurs fichiers lus ENSEMBLE : une requête
-#                                          à cheval sur deux fichiers n'est pas coupée)
 ids = sys.argv[1:] or ["0"]
 src = "[" + ", ".join(f"'MSCallGraph/MSCallGraph_{i}.csv'" for i in ids) + "]"
 i = "-".join(ids)
 out = Path("data") / f"requests_{i}.parquet"
 out.parent.mkdir(exist_ok=True)
 
-SLOW_Q = 0.95          # « lent » = dans les 5 % les plus lents de son service
-MIN_REQ = 100          # on garde les services qui ont au moins 100 requêtes
+SLOW_Q = 0.95          # "slow" = among the 5 % slowest requests of its service
+MIN_REQ = 100          # keep services with at least 100 requests
 
 t0 = time.time()
 con = duckdb.connect()
 con.execute("SET memory_limit='4GB'")
 
-# 1) Lecture : tout en texte (sinon '0.1' serait lu comme un nombre)
+# 1) Read everything as text (otherwise rpcid '0.1' would be parsed as a number)
 con.execute(f"""
 CREATE TABLE raw AS
 SELECT traceid, CAST(timestamp AS BIGINT) AS ts, rpcid, um, dm, rpctype,
@@ -36,8 +35,8 @@ FROM read_csv({src}, header=true, all_varchar=true)
 """)
 n_raw = con.execute("SELECT count(*) FROM raw").fetchone()[0]
 
-# 2) Nettoyage : un appel peut être enregistré 2 fois (côté client et côté
-#    serveur, rt de signe opposé) -> une seule ligne par (traceid, rpcid)
+# 2) Cleaning: a call can be logged twice (client side and server side, with rt of
+#    opposite signs) -> keep one row per (traceid, rpcid)
 con.execute("""
 CREATE TABLE calls AS
 SELECT traceid, rpcid,
@@ -50,8 +49,8 @@ FROM raw GROUP BY traceid, rpcid
 """)
 n_calls = con.execute("SELECT count(*) FROM calls").fetchone()[0]
 
-# 3) Microservices « partagés » (hot spots) : le 1 % des microservices qui
-#    apparaissent dans le plus de requêtes différentes
+# 3) Shared ("hot") microservices: the 1 % of microservices that appear in the
+#    largest number of distinct requests
 con.execute("""
 CREATE TABLE hot AS
 WITH s AS (SELECT dm, count(DISTINCT traceid) AS n FROM calls
@@ -59,9 +58,9 @@ WITH s AS (SELECT dm, count(DISTINCT traceid) AS n FROM calls
 SELECT dm FROM s WHERE n >= (SELECT quantile_cont(n, 0.99) FROM s)
 """)
 
-# 4) Racine = appel '0' : donne le service en ligne et la latence de bout en bout.
-#    97 % des racines passent par la même passerelle (dm), donc le « service
-#    en ligne » = (microservice d'entrée, interface appelée)
+# 4) Root = call '0': it gives the online service and the end-to-end latency.
+#    97 % of the roots go through the same gateway (dm), so the "online service"
+#    is defined as (entry microservice, called interface)
 con.execute("""
 CREATE TABLE roots AS
 SELECT traceid, any_value(dm) || ':' || any_value(interface) AS service,
@@ -70,7 +69,7 @@ SELECT traceid, any_value(dm) || ':' || any_value(interface) AS service,
 FROM calls WHERE rpcid = '0' GROUP BY traceid
 """)
 
-# 5) Features de STRUCTURE seulement (aucun temps de réponse dedans)
+# 5) STRUCTURAL features only (no response time is used)
 con.execute("""
 CREATE TABLE fanout AS
 SELECT traceid, max(k) AS max_fanout, avg(k) AS mean_fanout
@@ -97,10 +96,10 @@ SELECT c.traceid,
 FROM calls c GROUP BY c.traceid
 """)
 
-# 5b) Features PRÉCOCES : seulement les appels des 2 premiers niveaux (rpcid '0.x' et '0.x.y' :
-#     la passerelle et le 1er microservice). Ils sont lancés au tout début,
-#     bien AVANT la fin de la requête -> prédiction « à l'avance ». (Le niveau 1 seul
-#     manque dans ~50 % des traces à cause de l'échantillonnage, d'où 2 niveaux.)
+# 5b) EARLY features: only the calls of the first two tiers (rpcid '0.x' and '0.x.y':
+#     the gateway and the first microservice). They are issued at the very start,
+#     long BEFORE the request ends -> early prediction. (Tier 1 alone is missing in
+#     about 50 % of the traces because of sampling, hence two tiers.)
 con.execute("""
 CREATE TABLE early AS
 SELECT traceid,
@@ -114,7 +113,7 @@ SELECT traceid,
 FROM calls WHERE depth BETWEEN 1 AND 2 GROUP BY traceid
 """)
 
-# 6) Étiquette « lent » par service, puis export
+# 6) "Slow" label per service, then export
 con.execute(f"""
 CREATE TABLE req AS
 WITH base AS (
@@ -143,17 +142,17 @@ con.execute("ALTER TABLE req RENAME COLUMN max_fanout_ TO max_fanout")
 con.execute("UPDATE req SET mean_fanout = coalesce(mean_fanout, 0)")
 con.execute(f"COPY req TO '{out}' (FORMAT parquet)")
 
-# 7) Résumé (pour le rapport : combien on garde à chaque étape)
+# 7) Summary (for the report: how many rows are kept at each step)
 n_traces = con.execute("SELECT count(DISTINCT traceid) FROM calls").fetchone()[0]
 n_roots = con.execute("SELECT count(*) FROM roots").fetchone()[0]
 n_req, n_slow, n_serv = con.execute(
     "SELECT count(*), sum(slow), count(DISTINCT service) FROM req").fetchone()
-print(f"appels bruts           : {n_raw:>10,}")
-print(f"appels après dédoublon : {n_calls:>10,}  (-{n_raw - n_calls:,} doublons)")
-print(f"requêtes (traceid)     : {n_traces:>10,}")
-print(f"  avec appel racine    : {n_roots:>10,}  ({n_roots / n_traces:.0%})")
-print(f"  gardées (service >= {MIN_REQ} req.) : {n_req:,}, {n_serv} services")
-print(f"  lentes               : {n_slow:>10,}  ({n_slow / n_req:.1%})")
+print(f"raw calls              : {n_raw:>10,}")
+print(f"calls after dedup      : {n_calls:>10,}  (-{n_raw - n_calls:,} duplicates)")
+print(f"requests (traceid)     : {n_traces:>10,}")
+print(f"  with a root call     : {n_roots:>10,}  ({n_roots / n_traces:.0%})")
+print(f"  kept (service >= {MIN_REQ} req.) : {n_req:,}, {n_serv} services")
+print(f"  slow                 : {n_slow:>10,}  ({n_slow / n_req:.1%})")
 print(con.execute("SELECT round(avg(n_calls),1) calls, round(avg(depth),1) depth, "
               "round(avg(max_fanout),1) fanout, round(median(latency_ms)) p50_ms "
               "FROM req").df().to_string(index=False))

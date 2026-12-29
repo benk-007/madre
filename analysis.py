@@ -1,13 +1,13 @@
-"""Étape 3 : réponses chiffrées aux questions Q1 et Q2 de la proposition.
+"""Step 3: answers to questions Q1 and Q2 of the project proposal.
 
-Q1 : la structure du graphe (taille, profondeur, largeur) est-elle liée à la latence ?
-     -> corrélation de Spearman entre chaque variable et la latence NORMALISÉE par service
-        (latence / médiane du service), pour comparer des services très différents.
-Q2 : les microservices partagés (hot) ou stateful (Memcached, bases) sont-ils plus présents dans les lentes ?
-     -> moyennes lentes vs normales + test de Mann-Whitney
-     -> « lift » par microservice : P(présent | lente) / P(présent | normale)
+Q1: is the structure of the graph (size, depth, width) related to latency?
+    -> Spearman correlation between each feature and the latency NORMALISED by service
+       (latency / median of the service), to compare very different services.
+Q2: do shared (hot) or stateful (Memcached, databases) microservices appear more in slow requests?
+    -> slow vs. normal means + Mann-Whitney test
+    -> "lift" of each microservice: P(present | slow) / P(present | normal)
 
-Usage : ~/madre-venv/bin/python analysis.py 0-1-2   (sortie de build_features.py 0 1 2)
+Usage: python analysis.py 0-1-2   (output of build_features.py 0 1 2)
 """
 import json, sys
 from pathlib import Path
@@ -25,7 +25,7 @@ df = pd.read_parquet(f"data/requests_{tag}.parquet")
 df["lat_norm"] = df["latency_ms"] / df.groupby("service")["latency_ms"].transform("median")
 df["frac_stateful"] = df["n_stateful"] / df["n_calls"]
 df["frac_hot"] = df["n_hot_calls"] / df["n_calls"]
-print(f"{len(df)} requêtes, {df.service.nunique()} services, {df.slow.mean():.1%} lentes")
+print(f"{len(df)} requests, {df.service.nunique()} services, {df.slow.mean():.1%} slow")
 
 # ---------- Q1 ----------
 q1 = {}
@@ -34,20 +34,20 @@ for c in ["n_calls", "depth", "max_fanout", "mean_fanout", "n_services"]:
     q1[c] = dict(rho=round(rho, 3), p=p)
     print(f"Q1  {c:12s} rho = {rho:+.3f}  (p = {p:.1e})")
 
-# ---------- Q2a : lentes vs normales ----------
+# ---------- Q2a: slow vs. normal ----------
 q2 = {}
 for c in ["n_stateful", "frac_stateful", "n_mc", "n_db", "n_hot_services", "frac_hot", "n_calls"]:
     s, f = df.loc[df.slow == 1, c], df.loc[df.slow == 0, c]
     p = mannwhitneyu(s, f).pvalue
     q2[c] = dict(slow_mean=s.mean(), normal_mean=f.mean(), ratio=s.mean() / max(f.mean(), 1e-9), p=p)
-    print(f"Q2  {c:15s} lentes {s.mean():8.3f}  normales {f.mean():8.3f}  x{s.mean()/max(f.mean(),1e-9):.2f}  (p = {p:.1e})")
+    print(f"Q2  {c:15s} slow {s.mean():8.3f}  normal {f.mean():8.3f}  x{s.mean()/max(f.mean(),1e-9):.2f}  (p = {p:.1e})")
 
-# ---------- Q2b : quels microservices sont sur-représentés dans les lentes ? ----------
+# ---------- Q2b: which microservices are over-represented in slow requests? ----------
 con = duckdb.connect(); con.execute("SET memory_limit='4GB'")
 con.register("req", df[["traceid", "slow"]])
 csvs = ", ".join(f"'MSCallGraph/MSCallGraph_{i}.csv'" for i in files)
 lift = con.execute(f"""
-WITH pres AS (                      -- (requête, microservice appelé, type d'appel)
+WITH pres AS (                      -- (request, called microservice, call type)
   SELECT DISTINCT c.traceid, c.dm, c.rpctype
   FROM read_csv([{csvs}], header=true, all_varchar=true) c
   JOIN req USING (traceid)
@@ -61,12 +61,12 @@ GROUP BY dm HAVING count(*) >= 500
 ORDER BY lift DESC
 """).df()
 lift.to_csv(RES / "lift_microservices.csv", index=False)
-print(f"\nQ2b  {len(lift)} microservices présents dans >= 500 requêtes")
-print("type des 20 plus sur-représentés :", lift.head(20).rpctype.value_counts().to_dict())
-print("type des 20 moins sur-représentés :", lift.tail(20).rpctype.value_counts().to_dict())
+print(f"\nQ2b  {len(lift)} microservices present in >= 500 requests")
+print("type of the 20 most over-represented :", lift.head(20).rpctype.value_counts().to_dict())
+print("type of the 20 least over-represented:", lift.tail(20).rpctype.value_counts().to_dict())
 print(lift.head(10)[["rpctype", "in_slow", "in_normal", "lift"]].round(2).to_string())
 
-# ---------- figure : variables lentes vs normales ----------
+# ---------- figure: features of slow vs. normal requests ----------
 cols = ["n_calls", "max_fanout", "n_stateful", "n_hot_services"]
 fig, axs = plt.subplots(1, len(cols), figsize=(7, 1.9))
 for ax, c in zip(axs, cols):
