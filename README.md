@@ -25,6 +25,7 @@ Does the shape still add something beyond the size and the service? (LightGBM wi
 | Test | `n_calls` + service | shape + service | Gap [95 % interval] |
 |---|---|---|---|
 | main test (p95) | 0.158 | 0.220 | +0.062 [0.057, 0.066] |
+| stricter rules (see below) | 0.161 | 0.226 | +0.065 [0.059, 0.069] |
 | requests without trace errors (34 %) | 0.122 | 0.162 | +0.040 [0.031, 0.048] |
 | graphs repaired with CASPER | 0.158 | 0.209 | +0.051 [0.046, 0.055] |
 | slow = above p90 | 0.255 | 0.328 | +0.074 [0.069, 0.078] |
@@ -37,10 +38,11 @@ Does the shape still add something beyond the size and the service? (LightGBM wi
 
 - **What the model is good for.** It ranks a small set of risky requests: half of its top 1 % alerts are slow. It misses about 80 % of the slow requests, mainly small ones whose shape looks normal.
 - **Part of the signal is early.** 10 ms after the start, on requests still running, the calls already issued give 0.258 against 0.123 for the service alone (random: 0.067). Most of it comes from the number of calls so far (0.236).
+- **Depth and width alone already help.** Added to the number of calls and the service, depth and fan-out raise the PR-AUC from 0.158 to 0.204 (+0.046 [0.042, 0.050]). The other counts (call types, distinct and hot microservices) reach 0.213: both carry much of the same information, since depth and fan-out add only +0.007 [0.005, 0.009] on top of them.
 - **No single feature explains the gain.** At equal service and equal number of calls, wide graphs are not slower.
 - **Which microservices are called matters more than how they are arranged.** Adding their names gives +0.031; adding the caller-callee pairs and the subtrees of height 1 and 2 on top gives nothing more.
 - **Machine load does not help here**, but the public load tables cover at most 39 % of the microservices of a request.
-- **No sign of leakage.** With training labels shuffled inside each service, the PR-AUC falls to 0.055 (random: 0.052).
+- **No sign of leakage.** The gap remains with stricter rules: thresholds and services chosen on the first 80 % of the training part, no request running across two parts, no hot features (they are defined on the whole trace). With training labels shuffled inside each service, the PR-AUC falls to 0.055 (random: 0.052).
 
 The report and the slides give the limits of these results. All detailed metrics are in `results/`, all plots in `figures/`.
 
@@ -87,7 +89,7 @@ python check_data.py 0 1 2             # stricter trace checks, and what is visi
 python experiments.py 0-1-2            # fair baseline, ablations, partial graphs, clean traces
 python experiments.py 0-1-2 --q 0.99 --min-train 1000
 python load_and_time.py cpu 0-1-2      # does CPU load help? (needs MSResource)
-for m in trees labels seeds control lead recent; do python more_checks.py $m 0-1-2; done
+for m in topology strict trees labels seeds control lead recent; do python more_checks.py $m 0-1-2; done
 
 # other hours of the day
 for p in "24 25 26" "48 49 50" "72 73 74" "96 97 98" "120 121 122"; do
@@ -95,7 +97,7 @@ for p in "24 25 26" "48 49 50" "72 73 74" "96 97 98" "120 121 122"; do
   python load_and_time.py hours 0-1-2 ${p// /-}
 done
 python more_checks.py periods 0-1-2 24-25-26 48-49-50 72-73-74 96-97-98 120-121-122
-python plot_extra.py 0-1-2
+python plot_extra.py 0-1-2             # all the figures of the report and the slides
 
 # graphs repaired with CASPER (several hours, can be stopped and restarted)
 mkdir -p casper && curl -L -o casper/trace_builder.py \
@@ -116,10 +118,10 @@ python train.py 0-1-2r 0.95
 | `trace_quality.py`, `check_data.py` | Measure the known errors of the 2021 trace (Huye et al.): several calls under one `rpcid`, missing parents. `check_data.py` also computes the partial graphs. |
 | `experiments.py` | Fair baseline, ablations, partial graphs after 10, 25 and 50 ms, clean traces, tests at equal service and size. |
 | `load_and_time.py` | CPU of the called microservices; one model tested on other hours of the day. |
-| `more_checks.py` | Raw trees, p90 label, random seeds, shuffled labels, time left after an alert, recent load, repaired graphs, training on several periods. |
+| `more_checks.py` | Depth and fan-out alone, stricter rules, raw trees, p90 label, random seeds, shuffled labels, time left after an alert, recent load, repaired graphs, training on several periods. |
 | `rebuild_traces.py` | Repairs the graphs with [CASPER](https://github.com/docc-lab/casper), then computes the same features. |
 | `common.py` | Folds, model, metrics and bootstrap shared by the extra checks. |
-| `plot_extra.py` | Figures of the partial graphs and of the other hours. |
+| `plot_extra.py` | One command for all the figures of the report and the slides (vector PDF), from the saved results. |
 | `check.py` | First look at the raw trace. |
 | `report/`, `slides/` | 3-page IEEE report and defence slides (LaTeX source and PDF). |
 
