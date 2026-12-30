@@ -1,0 +1,20 @@
+{
+  "requests": 211384.0,
+  "calls_before": 43.38120198312077,
+  "calls_after": 41.24782386557166,
+  "median_before": 13.0,
+  "median_after": 13.0,
+  "depth_before": 6.241650266813004,
+  "depth_after": 5.762971653483707,
+  "fanout_before": 12.446036596904213,
+  "fanout_after": 13.012806078038073,
+  "share_changed": 0.6655139461832494,
+  "share_with_added_calls": 0.5424819286227908,
+  "share_with_fewer_calls": 0.12303201756045869,
+  "share_losing_half": 0.032519017522612874,
+  "share_shared_rpcid": 0.36713280096885287,
+  "share_missing_parent": 0.5923248684857889,
+  "share_no_error": 0.32464141089202586,
+  "build_errors": 0.0,
+  "cpu_hours": 12.017404324611029
+}

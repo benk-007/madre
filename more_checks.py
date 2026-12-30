@@ -10,9 +10,10 @@ lead     : partial graphs. How many slow requests are caught T ms after the star
            time is left before they end?
 recent   : are the called microservices slower or busier than usual just before the request? Response
            time and call rate of the PREVIOUS minute (MSRTQps table), divided by their own past average.
+repaired : the main comparison on the graphs repaired with CASPER (needs rebuild_traces.py).
 periods  : train on five periods of the day instead of one, test on the last one.
 
-Usage: python more_checks.py {trees|labels|seeds|control|lead|recent} 0-1-2
+Usage: python more_checks.py {trees|labels|seeds|control|lead|recent|repaired} 0-1-2
        python more_checks.py periods 0-1-2 24-25-26 48-49-50 72-73-74 96-97-98 120-121-122
 """
 import json, sys
@@ -97,6 +98,10 @@ if mode == "trees":
 elif mode == "labels":
     rows, tests = compare_sets(read(tag), {**BASE, "n_calls": ["n_calls"], "shape": SHAPE}, q=0.90)
     out.update(q=0.90, metrics=table(rows), differences=[bootstrap(tests, *PAIR), bootstrap(tests, "shape", "n_calls")])
+
+elif mode == "repaired":
+    rows, tests = compare_sets(read(f"{tag}r"), {**BASE, "n_calls": ["n_calls"], "shape": SHAPE})
+    out.update(metrics=table(rows), differences=[bootstrap(tests, *PAIR), bootstrap(tests, "shape", "n_calls")])
 
 elif mode == "seeds":
     allrows = []
