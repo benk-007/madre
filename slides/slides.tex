@@ -137,10 +137,10 @@ slow (above p95) & 4.9\,\% \\
 
 \begin{frame}{Q3: can a model separate slow requests?}
 \begin{columns}[c]
-\column{0.55\textwidth}
+\column{0.57\textwidth}
 \centering
 \includegraphics[width=\textwidth]{pr_auc_models_0-1-2_p95.pdf}
-\column{0.43\textwidth}
+\column{0.42\textwidth}
 \begin{itemize}
 \item Full shape + LightGBM:\\ PR-AUC \hl{0.187 $\pm$ 0.006} = \textbf{3.6$\times$ random}
 \item Fair baseline, calls + service: 0.159\\ $\rightarrow$ shape + service: \hl{0.217}
@@ -190,7 +190,7 @@ same model, 10 h later & \hl{+0.042} \\
 \begin{columns}[c]
 \column{0.55\textwidth}
 \centering
-\includegraphics[width=\textwidth]{early_signal_0-1-2.pdf}
+\includegraphics[width=\textwidth]{early_signal_slides_0-1-2.pdf}
 \column{0.43\textwidth}
 \begin{itemize}
 \item The model only sees the calls \textbf{already logged}, on requests \textbf{still running}
