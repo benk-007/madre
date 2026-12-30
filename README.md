@@ -36,13 +36,15 @@ Does the shape still add something beyond the size and the service? (LightGBM wi
 | same model, used 8 h later | 0.128 | 0.164 | +0.036 [0.033, 0.041] |
 | same model, used 10 h later | 0.125 | 0.167 | +0.042 [0.037, 0.046] |
 
-- **What the model is good for.** It ranks a small set of risky requests: half of its top 1 % alerts are slow. It misses about 80 % of the slow requests, mainly small ones whose shape looks normal.
-- **Part of the signal is early.** 10 ms after the start, on requests still running, the calls already issued give 0.258 against 0.123 for the service alone (random: 0.067). Most of it comes from the number of calls so far (0.236).
+In the time folds, the p95 of each service comes from the training data only. For the later periods, it is the p95 of the service in that period (`results/hours_*.json` also gives the scores with the first p95: the gap stays between +0.035 and +0.060).
+
+- **What the model is good for.** It ranks a small set of risky requests: 49 % of its top 1 % scores are slow, but they cover only 9 % of the slow requests. At the best F1 threshold, the recall is about 20 %: it still misses most slow requests, mainly small ones whose shape looks normal.
+- **Part of the signal is early.** 10 ms after the start, on requests still running, the calls already logged give 0.260 against 0.123 for the service alone (random: 0.067). Most of it comes from the number of calls so far (0.235).
 - **Depth and width alone already help.** Added to the number of calls and the service, depth and fan-out raise the PR-AUC from 0.158 to 0.204 (+0.046 [0.042, 0.050]). The other counts (call types, distinct and hot microservices) reach 0.213: both carry much of the same information, since depth and fan-out add only +0.007 [0.005, 0.009] on top of them.
-- **No single feature explains the gain.** At equal service and equal number of calls, wide graphs are not slower.
-- **Which microservices are called matters more than how they are arranged.** Adding their names gives +0.031; adding the caller-callee pairs and the subtrees of height 1 and 2 on top gives nothing more.
+- **No single feature explains the gain.** At equal service and equal number of calls, we see no effect of the width, and a small one of the depth.
+- **In our test, which microservices are called matters more than how they are arranged.** Adding their names (with the call type) gives +0.031; adding the caller-callee pairs and the subtrees of height 1 and 2 on top gives nothing more. We did not train a graph neural network.
 - **Machine load does not help here**, but the public load tables cover at most 39 % of the microservices of a request.
-- **No sign of leakage.** The gap remains with stricter rules: thresholds and services chosen on the first 80 % of the training part, no request running across two parts, no hot features (they are defined on the whole trace). With training labels shuffled inside each service, the PR-AUC falls to 0.055 (random: 0.052).
+- **The result holds with stricter rules.** The gap remains (+0.065) with: thresholds and services chosen on the first 80 % of the training part, no request running across two parts, no hot features (they are defined on the whole trace). With training labels shuffled inside each service, the PR-AUC falls to 0.055 (random: 0.052), as expected without a leak.
 
 The report and the slides give the limits of these results. All detailed metrics are in `results/`, all plots in `figures/`.
 
@@ -86,7 +88,7 @@ python train.py 0-1-2 0.95 clean       # Q3 without the requests that share an r
 
 # extra experiments
 python check_data.py 0 1 2             # stricter trace checks, and what is visible after 10/25/50 ms
-python experiments.py 0-1-2            # fair baseline, ablations, partial graphs, clean traces
+python experiments.py 0-1-2            # fair baseline, ablations, partial graphs, clean traces (neither error: 34 % of the requests)
 python experiments.py 0-1-2 --q 0.99 --min-train 1000
 python load_and_time.py cpu 0-1-2      # does CPU load help? (needs MSResource)
 for m in topology strict trees labels seeds control lead recent; do python more_checks.py $m 0-1-2; done
@@ -97,7 +99,7 @@ for p in "24 25 26" "48 49 50" "72 73 74" "96 97 98" "120 121 122"; do
   python load_and_time.py hours 0-1-2 ${p// /-}
 done
 python more_checks.py periods 0-1-2 24-25-26 48-49-50 72-73-74 96-97-98 120-121-122
-python plot_extra.py 0-1-2             # all the figures of the report and the slides
+python plot_extra.py 0-1-2             # all the figures of the report and the slides (needs results/ and data/requests_0-1-2.parquet)
 
 # graphs repaired with CASPER (several hours, can be stopped and restarted)
 mkdir -p casper && curl -L -o casper/trace_builder.py \
@@ -110,10 +112,10 @@ python train.py 0-1-2r 0.95
 ## Files
 | File | What it does |
 |---|---|
-| `build_features.py` | Reads the CSV files with DuckDB and removes duplicated calls (client and server side). Keeps the requests whose root call (`rpcid = 0`) is present, which gives the end-to-end latency and the online service. Computes the structural features and the label. |
+| `build_features.py` | Reads the CSV files with DuckDB and keeps one row per (request, `rpcid`), because a call can be logged on both sides. Keeps the requests whose root call (`rpcid = 0`) is present, which gives the end-to-end latency and the online service. Computes the structural features and the label. |
 | `eda.py` | Exploration: graph sizes and depths compared with Luo et al., latency tail of each service. |
 | `analysis.py` | Q1: correlation between shape and latency. Q2: slow against normal requests, lift of each microservice. |
-| `train.py` | Q3: time-based cross-validation (5 folds, expanding window, never uses the future). Logistic regression, random forest and LightGBM with random search, on 5 feature sets. |
+| `train.py` | Q3: time-based cross-validation (5 folds, expanding window, always tested on a later block). Logistic regression, random forest and LightGBM with random search, on 5 feature sets. |
 | `errors.py` | Which slow requests are caught or missed, by size and by service. |
 | `trace_quality.py`, `check_data.py` | Measure the known errors of the 2021 trace (Huye et al.): several calls under one `rpcid`, missing parents. `check_data.py` also computes the partial graphs. |
 | `experiments.py` | Fair baseline, ablations, partial graphs after 10, 25 and 50 ms, clean traces, tests at equal service and size. |
@@ -126,8 +128,8 @@ python train.py 0-1-2r 0.95
 | `report/`, `slides/` | 3-page IEEE report and defence slides (LaTeX source and PDF). |
 
 ## About the repaired graphs
-CASPER uses the duplicated rows of the trace to split calls that share an `rpcid` and to add missing parents. We run its `rebuild` mode with one correction: the original code removes the descendants of a call with `startswith("0.1")`, which also matches its siblings `0.10`, `0.11`... The CASPER code has no licence, so it is not copied here.
-The repair changes 67 % of the graphs (54 % get more calls, 12 % fewer) but the average size stays close (43.4 calls before, 41.2 after). It is not perfect: 3 % of the graphs lose more than half of their calls, because CASPER cannot place every call below a shared `rpcid`. The results stay almost the same: full shape 0.184, `n_calls` + service 0.158, full shape + service 0.209 (`train.py 0-1-2r 0.95`).
+CASPER uses the duplicated rows of the trace to split calls that share an `rpcid` and to add missing parents. We run its `rebuild` mode with one correction: the original code removes the descendants of a call with `startswith("0.1")`, which also matches its siblings `0.10`, `0.11`... The CASPER code has no licence, so it is not copied here. We used the version of `trace_builder.py` with SHA-256 `975190d16baac2d003ee9bc7c74ef18f9816f4ad971a33ce84b3a1fb5b414cd0`.
+The repair changes the size of 67 % of the graphs (54 % get more calls, 12 % fewer) but the average size stays close (43.4 calls before, 41.2 after). It is not perfect: 3 % of the graphs lose more than half of their calls, because CASPER cannot place every call below a shared `rpcid`. The results stay almost the same: full shape 0.184, `n_calls` + service 0.158, full shape + service 0.209 (`train.py 0-1-2r 0.95`).
 
 ## References
 - S. Luo et al., *Characterizing Microservice Dependency and Performance: Alibaba Trace Analysis*, ACM SoCC 2021, pp. 412-426. doi:10.1145/3472883.3487003
