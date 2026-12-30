@@ -3,7 +3,8 @@
 A. fair baseline   : n_calls + service, against full shape + service
 B. ablations       : full shape + service, minus one group of features
 C. single features : which structural feature helps most (all with the service)?
-D. partial graphs  : what is visible T ms after the start, on requests still running at T
+D. partial graphs  : what is visible T ms after the start, on requests still running at T and whose
+                     service threshold is above T (otherwise they are already known to be slow)
 E. clean traces    : A again, on requests without rpcid conflict nor missing parent
 F. Q1/Q2 again     : Spearman inside each service; slow rate at equal service AND equal size
 
@@ -11,7 +12,7 @@ Same time folds and training-only thresholds as train.py. For each fold, all fea
 same hyper-parameters. Intervals: paired bootstrap over 10-second windows of the test blocks,
 because requests that are close in time are not independent.
 
-Usage: python experiments.py 0-1-2 [--q 0.95] [--min-train 0] [--search 5]
+Usage: python experiments.py 0-1-2 [--q 0.95] [--min-train 0] [--search 5] [--only-partial]
        python experiments.py 0-1-2 --q 0.99 --min-train 1000      (reliable p99 thresholds)
 """
 import argparse, json, warnings
@@ -26,6 +27,7 @@ warnings.filterwarnings("ignore")
 ap = argparse.ArgumentParser()
 ap.add_argument("tag"); ap.add_argument("--q", type=float, default=0.95)
 ap.add_argument("--min-train", type=int, default=0, help="min. training requests per service")
+ap.add_argument("--only-partial", action="store_true", help="rerun D only, keep the other saved results")
 ap.add_argument("--search", type=int, default=5); ap.add_argument("--boot", type=int, default=500)
 a = ap.parse_args()
 OUT = f"{a.tag}_p{round(a.q * 100)}" + (f"_min{a.min_train}" if a.min_train else "")
@@ -79,7 +81,7 @@ def folds(data):
         g = fit.groupby("service")["latency_ms"]
         thr = g.quantile(a.q)[g.size() >= max(a.min_train, 1)]
         for d in (fit, te):
-            d["y"] = (d.latency_ms > d.service.map(thr)).astype(int)
+            d["thr"] = d.service.map(thr); d["y"] = (d.latency_ms > d.thr).astype(int)
         yield k, fit[fit.service.isin(thr.index)], te[te.service.isin(thr.index)]
 
 
@@ -153,22 +155,25 @@ def show(title, t):
 
 
 out = dict(tag=a.tag, q=a.q, min_train=a.min_train, n=len(df))
+if a.only_partial:
+    out = json.loads((RES / f"experiments_{OUT}.json").read_text())
 MAIN = {"n_calls": ["n_calls"], "service only": [SVC], "n_calls + service": ["n_calls", SVC],
         "shape": SHAPE, "shape + service": SHAPE + [SVC], "early tiers + service": EARLY + [SVC]}
 ABL = {f"without {g}": [c for c in SHAPE if c not in cs] + [SVC] for g, cs in GROUPS.items()}
 ONE = {f"{c} + service": [c, SVC] for c in ["depth", "max_fanout", "n_stateful", "n_hot_calls"]}
 
-print("A-C. feature sets")
-t, P = run(df, {**MAIN, **ABL, **ONE})
-show("A fair baseline", t.loc[list(MAIN)]); show("B ablations of shape + service", t.loc[list(ABL)])
-show("C single features", t.loc[list(ONE)])
-print("differences in PR-AUC, with 95 % intervals:")
-out["differences"] = [compare(P, *c) for c in [
-    ("shape + service", "n_calls + service"), ("n_calls + service", "n_calls"), ("shape", "n_calls"),
-    ("n_stateful + service", "depth + service"), ("n_hot_calls + service", "depth + service")]
-    + [("shape + service", g) for g in ABL]]
-out["per_service_roc_auc"] = {s: per_service(P, s) for s in ["n_calls + service", "shape + service"]}
-print("\nROC-AUC inside each service:", json.dumps(out["per_service_roc_auc"], indent=2))
+if not a.only_partial:
+    print("A-C. feature sets")
+    t, P = run(df, {**MAIN, **ABL, **ONE})
+    show("A fair baseline", t.loc[list(MAIN)]); show("B ablations of shape + service", t.loc[list(ABL)])
+    show("C single features", t.loc[list(ONE)])
+    print("differences in PR-AUC, with 95 % intervals:")
+    out["differences"] = [compare(P, *c) for c in [
+        ("shape + service", "n_calls + service"), ("n_calls + service", "n_calls"), ("shape", "n_calls"),
+        ("n_stateful + service", "depth + service"), ("n_hot_calls + service", "depth + service")]
+        + [("shape + service", g) for g in ABL]]
+    out["per_service_roc_auc"] = {s: per_service(P, s) for s in ["n_calls + service", "shape + service"]}
+    print("\nROC-AUC inside each service:", json.dumps(out["per_service_roc_auc"], indent=2))
 
 if flags.exists():
     varying = float((df.ts_span > 0).mean())
@@ -180,10 +185,14 @@ if flags.exists():
         cols = [f"t{T}_{c}" for c in ["calls", "depth", "services", "rpc", "stateful"]]
         t, PT = run(df, {f"t{T}: service only": [SVC], f"t{T}: calls so far + service": [cols[0], SVC],
                          f"t{T}: shape so far + service": cols + [SVC]},
-                    keep=lambda d, T=T: d[d.latency_ms > T])
+                    keep=lambda d, T=T: d[(d.latency_ms > T) & (d.thr > T)])
         if len(t):
             show(f"D after {T} ms, requests still running", t)
-            out[f"D diff {T}"] = compare(PT, f"t{T}: shape so far + service", f"t{T}: service only")
+            out[f"D diff {T}"] = [compare(PT, f"t{T}: shape so far + service", f"t{T}: {b}")
+                                  for b in ["service only", "calls so far + service"]]
+            out[f"D requests {T}"] = int(((df.latency_ms > T) & (df.service_p95 > T)).sum())
+    if a.only_partial:
+        (RES / f"experiments_{OUT}.json").write_text(json.dumps(out, indent=2, default=float)); raise SystemExit
     clean = df[~(df.has_conflict.astype(bool) | df.has_missing_parent.astype(bool))]
     print(f"\nE. clean traces only: {len(clean)} requests ({len(clean) / len(df):.0%})")
     out["clean_requests"] = len(clean)
