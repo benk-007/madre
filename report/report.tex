@@ -17,7 +17,7 @@
 \maketitle
 
 \begin{abstract}
-In a microservice system, one user request triggers a tree of calls, its \emph{call graph}, and users mostly notice the few requests that are much slower than the others. The study that released the Alibaba 2021 trace describes these graphs by classes. We ask whether the structure of one request's call graph (size, depth, width, shared and stateful services) tells us if this request will be among the 5\,\% slowest of its service. We rebuild 211\,k call graphs from 19\,M calls and train three models under a time-based cross-validation. With structural features only, LightGBM reaches a PR-AUC of 0.187\,$\pm$\,0.006, 3.6 times the random level. The shape adds information beyond the number of calls and the service (0.217 vs.\ 0.159), and this gap remains without trace errors, on repaired graphs and up to 10 hours later. Half of the 1\,\% most confident alerts are truly slow, but the model misses about 80\,\% of the slow requests, especially small ones. Part of the signal comes early: 10\,ms after the start, the calls already issued double the PR-AUC of the service alone (0.258 vs.\ 0.123). Call-graph structure can thus rank risky requests, but it cannot detect most slow ones.
+In a microservice system, one user request triggers a tree of calls, its \emph{call graph}, and users mostly notice the few requests that are much slower than the others. The study that released the Alibaba 2021 trace describes these graphs by classes. We ask whether the structure of one request's call graph (size, depth, width, shared and stateful services) tells us if this request will be among the 5\,\% slowest of its service. We rebuild 211\,k call graphs from 19\,M calls and train three models under a time-based cross-validation. With structural features only, LightGBM reaches a PR-AUC of 0.187\,$\pm$\,0.006, 3.6 times the random level. The shape adds information beyond the number of calls and the service (0.217 vs.\ 0.159). Depth and fan-out alone give most of this gain, which remains without trace errors, on repaired graphs and up to 10 hours later. Half of the 1\,\% most confident alerts are truly slow, but the model misses about 80\,\% of the slow requests, especially small ones. Part of the signal comes early: 10\,ms after the start, the calls already issued double the PR-AUC of the service alone (0.258 vs.\ 0.123). Call-graph structure can thus rank risky requests, but it cannot detect most slow ones.
 \end{abstract}
 
 \section{Introduction}
@@ -48,9 +48,9 @@ Luo et al.~\cite{luo2021alibaba} show that call graph sizes are heavy-tailed, th
 
 \textbf{Q2: stateful and shared services.} Slow requests contain 2.1 times more Memcached calls and 2.5 times more database calls than normal ones (Mann-Whitney, $p<10^{-60}$). However, the \emph{share} of stateful calls is almost the same (0.44 vs.\ 0.41), and the share of calls to hot microservices is even slightly lower (0.74 vs.\ 0.77). Slow requests are mostly \emph{bigger}, not made of a different mix (Fig.~\ref{fig:q2}). A few individual microservices stand out: for three of them, about half of the requests that call them are slow, against 5\,\% on average.
 
-\textbf{Q3: prediction.} Table~\ref{tab:res} summarises the 5 folds. Shape-based models beat the size alone, and LightGBM is the best model. Among its 1\,\% most confident alerts, 49\,\% are truly slow, 9 times the base rate, but its mean recall is only 20\,\% and its ROC-AUC 0.70. \textbf{Beyond size.} The number of calls and the service give 0.159; the full shape raises it to 0.217, in all 5 folds. Table~\ref{tab:robust} shows that this gap stays positive in every check: without trace errors, on repaired graphs, with other definitions of slow, and when the model is used 2 to 10 hours after its training. With five random seeds it stays between 0.060 and 0.066. With training labels shuffled inside each service, the score falls close to the random level (0.055), so we see no sign of leakage. The score is lower in the later periods, but newer or more training data help little: on the last one, a model trained just before gives 0.155 and one trained on the five earlier periods 0.176, against 0.166 for ours.
+\textbf{Q3: prediction.} Table~\ref{tab:res} summarises the 5 folds. Shape-based models beat the size alone, and LightGBM is the best model. Among its 1\,\% most confident alerts, 49\,\% are truly slow, 9 times the base rate, but its mean recall is only 20\,\% and its ROC-AUC 0.70. \textbf{Beyond size.} The number of calls and the service give 0.159; the full shape raises it to 0.217, in all 5 folds. Table~\ref{tab:robust} shows that this gap stays positive in every check: without trace errors, on repaired graphs, with other definitions of slow, and when the model is used 2 to 10 hours after its training. With five random seeds it stays between 0.060 and 0.066. With stricter rules (thresholds and services chosen before the validation part, no request across two blocks, no hot features) it is +0.065 [0.059, 0.069]. With training labels shuffled inside each service, the score falls close to the random level (0.055), so we see no sign of leakage. The score is lower in the later periods, but newer or more training data help little: on the last one, a model trained just before gives 0.155 and one trained on the five earlier periods 0.176, against 0.166 for ours.
 
-\textbf{Which features?} The features overlap: removing one group from shape + service costs at most 0.008 (size), then 0.005 (depth) and 0.002 (width). Removing the stateful or the hot features changes nothing measurable, so the shared services of Q2 do not help by themselves. At equal service \emph{and} equal number of calls, wide or stateful graphs are not slower (Mantel-Haenszel odds ratios 1.00 and 0.99), and deep ones only slightly (1.19 [1.10, 1.28]). The gain therefore comes from combinations of features, which probably identify a type of request. A last test supports this: adding the \emph{names} of the called microservices raises the PR-AUC by 0.031 [0.026, 0.035], but adding the caller--callee pairs and the subtrees of height 1 and 2 brings nothing more. Such labels bound what a two-layer message-passing graph neural network can distinguish~\cite{xu2019gin}, so \emph{which} microservices are called seems to matter more than how the calls are arranged.
+\textbf{Which features?} Depth and fan-out alone, added to the number of calls and the service, raise the PR-AUC from 0.158 to 0.204 (+0.046 [0.042, 0.050]), so the depth and the width of a graph carry information beyond its size. The other counts (call types, distinct and hot microservices) do at least as well (0.213), and depth and fan-out add only +0.007 [0.005, 0.009] on top of them: the features overlap. Removing one group from shape + service costs at most 0.008 (size), then 0.005 (depth) and 0.002 (width). Removing the stateful or the hot features changes nothing measurable, so the shared services of Q2 do not help. At equal service \emph{and} equal number of calls, wide or stateful graphs are not slower (Mantel-Haenszel odds ratios 1.00 and 0.99), and deep ones only slightly (1.19 [1.10, 1.28]). The gain therefore comes from combinations of features, which probably identify a type of request. A last test supports this: adding the \emph{names} of the called microservices raises the PR-AUC by 0.031 [0.026, 0.035], but adding the caller--callee pairs and the subtrees of height 1 and 2 brings nothing more. Such labels bound what a two-layer message-passing graph neural network can distinguish~\cite{xu2019gin}, so \emph{which} microservices are called seems to matter more than how the calls are arranged.
 
 \textbf{How early?} The first two tiers are barely above random (0.074), but they are a poor proxy of time. The partial graph tells another story (Fig.~\ref{fig:early}): after 10\,ms, the shape so far reaches 0.258 against 0.123 for the service alone (+0.135 [0.127, 0.142]) and 0.067 at random. Most of this gain comes from the number of calls already issued (0.236); the other shape features add +0.022 [0.019, 0.024]. If we raise an alert on the 5\,\% most risky of these requests, one alert in three is right (34\,\%), a quarter of all slow requests are caught, and half of those still have about 75\,ms or more to run.
 
@@ -60,7 +60,7 @@ Luo et al.~\cite{luo2021alibaba} show that call graph sizes are heavy-tailed, th
 
 \begin{table}[t]
 \centering
-\caption{Test results, mean over 5 time folds (slow = above p95).}
+\caption{The full shape beats the size (mean over 5 time folds, slow = above p95).}
 \label{tab:res}
 \begin{tabular}{llccc}
 \toprule
@@ -80,7 +80,7 @@ shape + service & LightGBM & 0.217 & 0.24 & 0.57 \\
 
 \begin{table}[t]
 \centering
-\caption{Does the shape still add something? PR-AUC of $n_{calls}$ + service, of shape + service, and their gap [95\,\% interval]. LightGBM with a smaller search than in Table~\ref{tab:res}.}
+\caption{The shape adds something in every test: PR-AUC of $n_{calls}$ + service, of shape + service, and their gap [95\,\% interval]. LightGBM with a smaller search than in Table~\ref{tab:res}.}
 \label{tab:robust}
 \setlength{\tabcolsep}{3pt}
 \begin{tabular}{lccc}
@@ -105,24 +105,24 @@ used 10\,h later & 0.125 & 0.167 & +0.042 [0.037, 0.046] \\
 
 \begin{figure}[t]
 \centering
-\includegraphics[width=0.86\columnwidth]{early_signal_0-1-2.png}
-\caption{Partial graphs: PR-AUC when the model only sees the calls started so far, on the requests still running (mean over 5 folds).}
+\includegraphics[width=0.80\columnwidth]{early_signal_0-1-2.pdf}
+\caption{Part of the signal comes early: after 10\,ms, the calls already started double the PR-AUC of the service alone (requests still running).}
 \label{fig:early}
 \end{figure}
 
 \begin{figure}[t]
 \centering
-\includegraphics[width=\columnwidth]{slow_vs_normal.png}
-\caption{Q2: number of calls, maximum fan-out, stateful calls and hot microservices in normal vs.\ slow requests (box plots without outliers).}
+\includegraphics[width=\columnwidth]{slow_vs_normal.pdf}
+\caption{Slow requests are mostly bigger: more calls, a larger fan-out, more stateful calls, but hardly more hot microservices (outliers hidden).}
 \label{fig:q2}
 \end{figure}
 
 \section{Discussion and Conclusion}
 \textbf{Take-home message.} The structure of a request's call graph is associated with tail latency beyond its size. It flags a small set of high-risk requests, partly after only 10\,ms, but it misses most slow ones, mainly the small ones.
 
-\textbf{Practical meaning.} The model is a ranking tool: an operator who can inspect or protect only 1\,\% of the requests would find a slow one every second time. It cannot replace latency monitoring, since small slow requests look normal and must be explained by something else.
+\textbf{Practical meaning.} The model is a ranking tool: an operator who can inspect or protect only 1\,\% of the requests would find a slow one every second time. It cannot replace latency monitoring, since small slow requests look normal.
 
-\textbf{Limitations.} (1) All data come from 10 hours of one day. (2) 44\,\% of the requests have no root and are dropped; they are about half as large, so our sample favours larger requests. (3) CASPER cannot place all the calls below a shared \texttt{rpcid}: 3\,\% of the repaired graphs lose more than half of their calls. (4) Load data is partial, and Luo et al.\ identify CPU interference as a main cause of slowness. (5) Hot microservices are defined on the whole period, a small leak of test data; removing them does not change the result. (6) Slowness can cause retries that add calls, so the link is not causal, and the partial-graph test is offline: a real system would also need time to collect the calls.
+\textbf{Limitations.} (1) All data come from 10 hours of one day. (2) 44\,\% of the requests have no root and are dropped; they are about half as large, so our sample favours larger requests. (3) CASPER cannot place all the calls below a shared \texttt{rpcid}: 3\,\% of the repaired graphs lose more than half of their calls. (4) Load data is partial, and Luo et al.\ identify CPU interference as a main cause of slowness. (5) Hot microservices are defined on the whole period, a small leak, but the result holds without them. (6) Slowness can cause retries that add calls, so the link is not causal, and the partial-graph test is offline: a real system would also need time to collect the calls.
 
 \textbf{Next steps.} We would study several days to follow changes of the services, learn the role of each microservice instead of counting calls, and measure the cost and benefit of acting on an early alert.
 
