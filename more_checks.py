@@ -1,5 +1,9 @@
 """More checks of the main result (same folds, models and training-only thresholds).
 
+topology : do depth and fan-out alone add something to the size and the service? And the other counts
+           (call types, distinct and hot microservices)?
+strict   : the same, with stricter rules: threshold and list of services from the first 80 % of the
+           training part, no request running across two parts, no hot features (defined on the whole trace).
 trees    : does the raw tree say more than our 15 counts? We count the microservices called, the
            (caller, callee) pairs and the subtrees of height 1 and 2 (Weisfeiler-Lehman labels, the
            information that a message-passing graph neural network can use), and give them to LightGBM.
@@ -13,7 +17,7 @@ recent   : are the called microservices slower or busier than usual just before 
 repaired : the main comparison on the graphs repaired with CASPER (needs rebuild_traces.py).
 periods  : train on five periods of the day instead of one, test on the last one.
 
-Usage: python more_checks.py {trees|labels|seeds|control|lead|recent|repaired} 0-1-2
+Usage: python more_checks.py {topology|strict|trees|labels|seeds|control|lead|recent|repaired} 0-1-2
        python more_checks.py periods 0-1-2 24-25-26 48-49-50 72-73-74 96-97-98 120-121-122
 """
 import json, sys
@@ -37,20 +41,43 @@ def table(rows, keys=("features",)):
     return m.reset_index().to_dict("records")
 
 
-def compare_sets(df, sets, q=0.95, seed=42, shuffle=False):
+def strict_labels(fit, te, q=0.95):
+    """Everything is learnt on the first 80 % of the training part; requests that overlap the next part are dropped."""
+    tr, va = split(fit); out = []
+    tr = tr[tr.ts + tr.latency_ms < va.ts.min()]; va = va[va.ts + va.latency_ms < te.ts.min()]
+    g = tr.groupby("service").latency_ms; thr = g.quantile(q)[g.size() >= 100]
+    for d in (tr, va, te):
+        d = d[d.service.isin(thr.index)].copy(); d["y"] = (d.latency_ms > d.service.map(thr)).astype(int); out.append(d)
+    return out
+
+
+def compare_sets(df, sets, q=0.95, seed=42, shuffle=False, strict=False):
     rows, tests = [], []
     for k, fit, te in time_folds(df, q):
         if shuffle:
             rng = np.random.default_rng(k)
             fit["y"] = fit.groupby("service").y.transform(lambda v: rng.permutation(v.values))
         tr, va = split(fit)
+        if strict:
+            tr, va, te = strict_labels(fit, te, q)
         P = {s: fit_predict(tr, va, te, c, k, seed) for s, c in sets.items()}
         rows += [dict(features=s, fold=k + 1, **metrics(te.y.values, p)) for s, p in P.items()]
         tests.append((te.y.values, te.ts.values // 10_000, P)); print(f"fold {k + 1} done", flush=True)
     return rows, tests
 
 
-if mode == "trees":
+if mode in ("topology", "strict"):
+    TOPO = ["max_fanout", "mean_fanout", "depth"]
+    ORDER = ["n_calls", "n_services", "n_rpc", "n_mq", "n_http", "n_user"] + TOPO     # same column order as in experiments.py
+    KEEP = [c for c in ORDER + [c for c in SHAPE if c not in ORDER] if mode == "topology" or "hot" not in c]
+    SETS = {"n_calls + service": ["n_calls", SVC], "n_calls + topology + service": ["n_calls"] + TOPO + [SVC],
+            "n_calls + other counts + service": [c for c in KEEP if c not in TOPO] + [SVC], "shape + service": KEEP + [SVC]}
+    rows, tests = compare_sets(read(tag), SETS, strict=mode == "strict")
+    size, topo, types, full = SETS
+    out.update(metrics=table(rows), differences=[bootstrap(tests, *c) for c in
+               [(topo, size), (types, size), (full, size), (full, topo), (full, types)]])
+
+elif mode == "trees":
     files = "[" + ", ".join(f"'MSCallGraph/MSCallGraph_{i}.csv'" for i in tag.split("-")) + "]"
     f = Path(f"data/trees_{tag}.parquet")
     if not f.exists():
