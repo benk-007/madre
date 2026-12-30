@@ -1,0 +1,118 @@
+{
+  "tag": "0-1-2",
+  "test": "120-121-122",
+  "metrics": [
+    {
+      "training": "first period",
+      "features": "n_calls + service",
+      "training_requests": 211384.0,
+      "base_rate": 0.04945753218328587,
+      "pr_auc": 0.12468501049203198,
+      "roc_auc": 0.6543765517781664,
+      "prec_top1": 0.3396115361977634,
+      "calib_error": 0.006506792673728714
+    },
+    {
+      "training": "first period",
+      "features": "shape + service",
+      "training_requests": 211384.0,
+      "base_rate": 0.04945753218328587,
+      "pr_auc": 0.1657928271363179,
+      "roc_auc": 0.6829276887371555,
+      "prec_top1": 0.4690994702766333,
+      "calib_error": 0.006701379351986109
+    },
+    {
+      "training": "previous period",
+      "features": "n_calls + service",
+      "training_requests": 169741.0,
+      "base_rate": 0.04945753218328587,
+      "pr_auc": 0.12604204270984748,
+      "roc_auc": 0.6652473605244897,
+      "prec_top1": 0.305473808122425,
+      "calib_error": 0.004691067569720592
+    },
+    {
+      "training": "previous period",
+      "features": "shape + service",
+      "training_requests": 169741.0,
+      "base_rate": 0.04945753218328587,
+      "pr_auc": 0.15525542788858246,
+      "roc_auc": 0.6940518613809592,
+      "prec_top1": 0.39905826957033547,
+      "calib_error": 0.006213969979194753
+    },
+    {
+      "training": "all previous periods",
+      "features": "n_calls + service",
+      "training_requests": 843015.0,
+      "base_rate": 0.04945753218328587,
+      "pr_auc": 0.1321554153627296,
+      "roc_auc": 0.6645825299610425,
+      "prec_top1": 0.3466745144202472,
+      "calib_error": 0.005188993626275822
+    },
+    {
+      "training": "all previous periods",
+      "features": "shape + service",
+      "training_requests": 843015.0,
+      "base_rate": 0.04945753218328587,
+      "pr_auc": 0.17556661849578126,
+      "roc_auc": 0.6896250453482589,
+      "prec_top1": 0.4726309593878752,
+      "calib_error": 0.0021807591763492807
+    }
+  ],
+  "differences": [
+    {
+      "a": "shape + service, first period",
+      "b": "n_calls + service, first period",
+      "diff": 0.04110781664428592,
+      "lo": 0.036461631995968205,
+      "hi": 0.0454424320962891,
+      "per_test": [
+        0.04110781664428592
+      ]
+    },
+    {
+      "a": "shape + service, previous period",
+      "b": "n_calls + service, previous period",
+      "diff": 0.02921338517873498,
+      "lo": 0.022432121194935577,
+      "hi": 0.035997902307426395,
+      "per_test": [
+        0.02921338517873498
+      ]
+    },
+    {
+      "a": "shape + service, all previous periods",
+      "b": "n_calls + service, all previous periods",
+      "diff": 0.04341120313305166,
+      "lo": 0.038453067002010614,
+      "hi": 0.04791208619929071,
+      "per_test": [
+        0.04341120313305166
+      ]
+    },
+    {
+      "a": "shape + service, all previous periods",
+      "b": "shape + service, first period",
+      "diff": 0.009773791359463352,
+      "lo": 0.0072381507890711206,
+      "hi": 0.012014601829640667,
+      "per_test": [
+        0.009773791359463352
+      ]
+    },
+    {
+      "a": "shape + service, all previous periods",
+      "b": "shape + service, previous period",
+      "diff": 0.020311190607198798,
+      "lo": 0.009491187267611906,
+      "hi": 0.029806761084058834,
+      "per_test": [
+        0.020311190607198798
+      ]
+    }
+  ]
+}
