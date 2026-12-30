@@ -44,15 +44,16 @@ con = duckdb.connect(); con.execute("SET memory_limit='4GB'")
 con.register("req", df[["traceid", "slow"]])
 csvs = ", ".join(f"'MSCallGraph/MSCallGraph_{i}.csv'" for i in files)
 lift = con.execute(f"""
-WITH pres AS (                      -- (request, called microservice, call type)
-  SELECT DISTINCT c.traceid, c.dm, c.rpctype
+WITH pres AS (                      -- one row per (request, called microservice), whatever the number of call types
+  SELECT c.traceid, c.dm, min(c.rpctype) AS rpctype
   FROM read_csv([{csvs}], header=true, all_varchar=true) c
   JOIN req USING (traceid)
   WHERE c.dm NOT IN ('', '(?)', 'UNKNOWN') AND c.dm IS NOT NULL
+  GROUP BY c.traceid, c.dm
 ), tot AS (SELECT sum(slow) AS ns, count(*) - sum(slow) AS nf FROM req)
-SELECT dm, any_value(rpctype) AS rpctype,
+SELECT dm, min(rpctype) AS rpctype,
        sum(r.slow) AS in_slow, count(*) - sum(r.slow) AS in_normal,
-       (sum(r.slow) / any_value(tot.ns)) / ((count(*) - sum(r.slow) + 1) / any_value(tot.nf)) AS lift
+       (sum(r.slow) / any_value(tot.ns)) / ((count(*) - sum(r.slow) + 1) / any_value(tot.nf)) AS lift   -- + 1: no division by 0
 FROM pres JOIN req r USING (traceid), tot
 GROUP BY dm HAVING count(*) >= 500
 ORDER BY lift DESC
