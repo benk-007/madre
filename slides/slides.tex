@@ -40,7 +40,7 @@
 \column{0.55\textwidth}
 \begin{itemize}
 \item One user request $\rightarrow$ a \textbf{tree of calls} between microservices: its \hl{call graph}
-\item The user waits until the \textbf{whole tree} is done
+\item The user waits until the calls needed for the answer are \textbf{done}
 \item Users feel the \hl{tail}: the few requests much slower than the others
 \end{itemize}
 \vspace{1em}
@@ -64,9 +64,9 @@
   \begin{itemize}
   \item graphs differ a lot, even inside one service
   \item 5\,\% of microservices are \textbf{shared} by 90\,\% of services
-  \item \textbf{stateful} services (Memcached, databases) are everywhere
+  \item \textbf{stateful} services (Memcached, databases) are very frequent
   \end{itemize}
-\item But: graphs are described \textbf{by classes}, no single request is judged
+\item But: latency is compared between \textbf{classes} of graphs, not request by request
 \item PERT-GNN (KDD 2023): predicts a latency \textbf{value}, with resource data
 \item[$\Rightarrow$] \hl{Our angle}: the \textbf{tail} of each service, from \textbf{structure only}
 \end{itemize}
@@ -80,7 +80,7 @@ From the \textbf{structure of one request's call graph} (size, depth, width, sha
 \begin{columns}[T]
 \column{0.5\textwidth}
 \begin{itemize}
-\item Table \texttt{MSCallGraph}: 1 row = 1 call
+\item Table \texttt{MSCallGraph}: 1 row = 1 logged call
 \item \texttt{rpcid} is hierarchical: \texttt{0.1.2} is a child of \texttt{0.1} $\Rightarrow$ we \textbf{rebuild each tree}
 \item 3 consecutive files, $\approx$15 min, read with \textbf{DuckDB}
 \end{itemize}
@@ -88,8 +88,8 @@ From the \textbf{structure of one request's call graph} (size, depth, width, sha
 \textbf{Cleaning}\\[0.3em]
 \begin{tabular}{lr}
 \toprule
-raw calls & 19.0\,M \\
-duplicates removed & $-$4.6\,M \\
+rows (logged calls) & 19.0\,M \\
+rows merged (same \texttt{rpcid}) & $-$4.6\,M \\
 requests & 395\,k \\
 with a root call & 56\,\% \\
 \textbf{kept} (194 services) & \textbf{211\,k} \\
@@ -104,17 +104,17 @@ slow (above p95) & 4.9\,\% \\
 \begin{frame}{Method}
 \begin{columns}[T]
 \column{0.5\textwidth}
-\textbf{Features} (no timing at all)
+\textbf{Features} (latency is never an input)
 \begin{itemize}
 \item \textbf{Full shape} (15): calls, depth, fan-out, calls per type, stateful and hot services
-\item \textbf{Partial graph}: only the calls started in the first 10, 25 or 50 ms
+\item \textbf{Partial graph}: only the calls logged in the first 10, 25 or 50 ms
 \item \textbf{Baselines}: number of calls; number of calls \textbf{+ service} (``slow'' is per service)
 \end{itemize}
 \column{0.48\textwidth}
 \textbf{Models}: logistic regression, random forest, LightGBM (random search)\\[0.6em]
 \textbf{Evaluation}
 \begin{itemize}
-\item \hl{time-based} 5-fold cross-validation: never use the future
+\item \hl{time-based} 5-fold cross-validation: always test on a \textbf{later} block
 \item p95 threshold from training data only
 \item \textbf{PR-AUC}, not accuracy\\ {\small(``never slow'' = 95\,\% accuracy)}
 \end{itemize}
@@ -130,8 +130,8 @@ slow (above p95) & 4.9\,\% \\
 \includegraphics[width=0.85\textwidth]{slow_vs_normal.pdf}
 \vspace{0.3em}
 \begin{itemize}
-\item Q1: every shape feature goes up with latency, but \textbf{weakly} (Spearman $\rho \approx 0.12$--$0.15$)
-\item Q2: slow requests have \textbf{2$\times$ more} Memcached and database calls\ldots{} but the \textbf{same share} $\Rightarrow$ they are mostly \hl{bigger}
+\item Q1: size, depth and fan-out go up with latency, but \textbf{weakly} (Spearman $\rho \approx 0.12$--$0.15$)
+\item Q2: slow requests have \textbf{2$\times$ more} Memcached and database calls\ldots{} but almost the \textbf{same share} (44 vs.\ 41\,\%) $\Rightarrow$ they are mostly \hl{bigger}
 \end{itemize}
 \end{frame}
 
@@ -144,8 +144,8 @@ slow (above p95) & 4.9\,\% \\
 \begin{itemize}
 \item Full shape + LightGBM:\\ PR-AUC \hl{0.187 $\pm$ 0.006} = \textbf{3.6$\times$ random}
 \item Fair baseline, calls + service: 0.159\\ $\rightarrow$ shape + service: \hl{0.217}
-\item Top 1\,\% alerts: \hl{49\,\%} are truly slow\\ (9$\times$ the base rate)
-\item But it misses \textbf{80\,\%} of the slow requests: small ones look normal
+\item Top 1\,\% of the scores: \hl{49\,\%} are slow (9$\times$ random), but only \textbf{9\,\%} of all slow requests are there
+\item Best F1 threshold: it still misses \textbf{80\,\%} of them, mostly small ones
 \end{itemize}
 \end{columns}
 \end{frame}
@@ -159,8 +159,8 @@ slow (above p95) & 4.9\,\% \\
 Features (all + service) & PR-AUC \\
 \midrule
 number of calls & 0.158 \\
-\quad + depth, fan-out & \hl{0.204} \\
-\quad + types, services called & 0.213 \\
+calls + depth, fan-out & \hl{0.204} \\
+calls + other counts & 0.213 \\
 full shape & \textbf{0.220} \\
 \bottomrule
 \end{tabular}}
@@ -183,7 +183,7 @@ same model, 10 h later & \hl{+0.042} \\
 \item The gap is \textbf{positive in every test}
 \end{itemize}
 \vspace{0.4em}
-\textcolor{greyt}{\scriptsize Smaller hyper-parameter search than on the previous slide: 0.158 and 0.220 instead of 0.159 and 0.217.}
+\textcolor{greyt}{\scriptsize Other counts = calls per type, distinct and hot microservices. Smaller hyper-parameter search than on the previous slide (5 trials instead of 10): 0.158 and 0.220 instead of 0.159 and 0.217.}
 \end{frame}
 
 \begin{frame}{How early can we know?}
@@ -193,8 +193,8 @@ same model, 10 h later & \hl{+0.042} \\
 \includegraphics[width=\textwidth]{early_signal_0-1-2.pdf}
 \column{0.43\textwidth}
 \begin{itemize}
-\item The model only sees the calls \textbf{already started}, on requests \textbf{still running}
-\item After \textbf{10 ms}: \hl{0.258} vs.\ 0.123 for the service alone (random: 0.067)
+\item The model only sees the calls \textbf{already logged}, on requests \textbf{still running}
+\item After \textbf{10 ms}: \hl{0.260} vs.\ 0.123 for the service alone (random: 0.067)
 \item Mostly thanks to the \textbf{number of calls} so far
 \item[$\Rightarrow$] part of the signal exists \hl{before} the request ends
 \end{itemize}
@@ -206,7 +206,7 @@ same model, 10 h later & \hl{+0.042} \\
 \column{0.5\textwidth}
 \textbf{Limitations}
 \begin{itemize}
-\item 10 hours of one single day
+\item six 15-minute windows of one single day
 \item 44\,\% of requests dropped (no root)
 \item load data (CPU, response times) is partial
 \item early test is offline: collecting calls takes time
@@ -239,7 +239,7 @@ Code, figures and reproduction: \texttt{github.com/benk-007/madre}\\[0.8em]
 \appendix
 \setbeamertemplate{footline}{\hfill\textcolor{greyt}{\scriptsize backup}\hspace{1em}\vspace{0.6em}}
 
-\begin{frame}{Backup: all the robustness tests}
+\begin{frame}{Backup: robustness tests}
 \centering
 {\small\begin{tabular}{lccc}
 \toprule
@@ -258,9 +258,9 @@ Same model, 10 h later & 0.125 & 0.167 & +0.042 [0.037, 0.046] \\
 
 \vspace{0.8em}
 \begin{itemize}
-\item \small 5 random seeds: gap between 0.060 and 0.066 \quad$\cdot$\quad shuffled labels: 0.055 (random 0.052)
+\item \small 5 random seeds: gap between 0.061 and 0.065 \quad$\cdot$\quad shuffled labels: 0.055 (random 0.052)
 \end{itemize}
-\textcolor{greyt}{\scriptsize $^*$ thresholds and services chosen before the validation part, no request across two time blocks, no hot features.}
+\textcolor{greyt}{\scriptsize $^*$ thresholds and services chosen before the validation part, no request running across two parts, no hot features. Later periods: slow = above the p95 of the service in that period. p99: services with at least 1\,000 training requests.}
 \end{frame}
 
 \begin{frame}{Backup: which slow requests do we miss?}
@@ -276,11 +276,11 @@ third quarter & 0.12 & 13\,\% \\
 \textbf{largest quarter} & \textbf{0.33} & \textbf{46\,\%} \\
 \bottomrule
 \end{tabular}}\\[0.4em]
-\textcolor{greyt}{\scriptsize shape + service, last time fold}
+\textcolor{greyt}{\scriptsize full shape only (no service), last time fold, best F1 threshold}
 \column{0.46\textwidth}
 \begin{itemize}
 \item Median number of calls:\\ caught \textbf{146}, missed \textbf{12}, normal \textbf{13}
-\item A small slow request looks \hl{normal}: its slowness is not in the graph
+\item A small slow request looks \hl{normal}: our features do not show why it is slow
 \item It also depends on the service: 10$\times$ random for 3 of the 10 largest, less than 2$\times$ for 4
 \end{itemize}
 \end{columns}
@@ -296,9 +296,10 @@ Time since the start & 10 ms & 25 ms & 50 ms \\
 \midrule
 alerts that are right & 34\,\% & 51\,\% & 58\,\% \\
 slow requests caught & 25\,\% & 28\,\% & 28\,\% \\
-time left (median) & 75 ms & 65 ms & 57 ms \\
+time left (median$^*$) & 74 ms & 64 ms & 56 ms \\
 \bottomrule
-\end{tabular}}
+\end{tabular}}\\[0.4em]
+\textcolor{greyt}{\scriptsize $^*$ of the correct alerts; mean over the 5 time folds}
 \column{0.43\textwidth}
 \begin{itemize}
 \item Waiting makes the alerts \textbf{more precise}, but leaves less time
@@ -314,13 +315,13 @@ time left (median) & 75 ms & 65 ms & 57 ms \\
 \textbf{Two known errors} (Huye et al., 2024)
 \begin{itemize}
 \item several calls under the same \texttt{rpcid}: \textbf{34\,\%} of our requests
-\item a parent call is missing: \textbf{62\,\%}
+\item a parent call is missing: \textbf{61\,\%}
 \item neither error: \textbf{34\,\%}
 \end{itemize}
 \column{0.47\textwidth}
 \textbf{After the repair with CASPER}
 \begin{itemize}
-\item 67\,\% of the graphs change
+\item 67\,\% of the graphs change in size
 \item mean size: 43 $\rightarrow$ 41 calls
 \item 3\,\% lose more than half of their calls
 \item gap: +0.062 $\rightarrow$ \hl{+0.051}
