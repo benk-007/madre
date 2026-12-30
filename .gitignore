@@ -1,10 +1,10 @@
-# Données brutes et intermédiaires (trop lourdes : à télécharger, voir README)
+# Raw and intermediate data (too large: download them, see the README) and external code without a licence
 MSCallGraph/
 MSResource/
 MSRTQps/
 casper/
 data/
-# Fichiers système macOS (disque exFAT)
+# macOS system files (exFAT disk)
 ._*
 .DS_Store
 __pycache__/
