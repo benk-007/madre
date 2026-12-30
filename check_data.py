@@ -65,17 +65,20 @@ FROM calls SEMI JOIN (SELECT traceid FROM q WHERE NOT has_root) USING (traceid) 
 out["smallest_rpcid_when_no_root"] = {k: v for k, v in con.execute(
     "SELECT first_rpcid, count(*) / (SELECT count(*) FROM firsts) FROM firsts GROUP BY 1 ORDER BY 2 DESC LIMIT 8").fetchall()}
 
-cols = ", ".join(f"""
-  count(*) FILTER (WHERE c.ts <= r0.ts + {t})                                  AS t{t}_calls,
-  coalesce(max(c.depth) FILTER (WHERE c.ts <= r0.ts + {t}), 0)                 AS t{t}_depth,
-  count(DISTINCT c.dm) FILTER (WHERE c.ts <= r0.ts + {t})                      AS t{t}_services,
-  count(*) FILTER (WHERE c.ts <= r0.ts + {t} AND c.rpctype = 'rpc')            AS t{t}_rpc,
-  count(*) FILTER (WHERE c.ts <= r0.ts + {t} AND c.rpctype IN ('mc','db'))     AS t{t}_stateful"""
-  for t in CUTS)
+# Partial graphs: keep only the rows logged in the first T ms, THEN group them by call. Grouping first would let a
+# row logged after T complete the name or the type of a call that started before T.
+for t in CUTS:
+    con.execute(f"""CREATE TABLE p{t} AS
+    SELECT traceid, count(*) AS t{t}_calls, max(depth) AS t{t}_depth, count(DISTINCT dm) AS t{t}_services,
+           count(*) FILTER (WHERE rpctype = 'rpc') AS t{t}_rpc, count(*) FILTER (WHERE rpctype IN ('mc','db')) AS t{t}_stateful
+    FROM (SELECT a.traceid, a.rpcid, min(a.dm) AS dm, min(a.rpctype) AS rpctype,
+                 length(a.rpcid) - length(replace(a.rpcid, '.', '')) AS depth
+          FROM raw a JOIN calls r0 ON r0.traceid = a.traceid AND r0.rpcid = '0' SEMI JOIN req ON req.traceid = a.traceid
+          WHERE a.ts BETWEEN r0.ts AND r0.ts + {t} GROUP BY a.traceid, a.rpcid)
+    GROUP BY traceid""")
 con.execute(f"""COPY (
 SELECT * FROM (SELECT traceid, has_conflict, has_missing_parent, ts_span FROM q SEMI JOIN req USING (traceid))
-JOIN (SELECT c.traceid, {cols} FROM calls c JOIN calls r0 ON r0.traceid = c.traceid AND r0.rpcid = '0'
-      SEMI JOIN req ON req.traceid = c.traceid GROUP BY c.traceid) USING (traceid)
+{" ".join(f"JOIN p{t} USING (traceid)" for t in CUTS)}
 ) TO 'data/flags_{tag}.parquet' (FORMAT parquet)""")
 
 print(json.dumps(out, indent=2))

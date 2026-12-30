@@ -4,50 +4,50 @@
     {
       "T": 10,
       "alerts": 0.01,
-      "precision": 0.5294853242650074,
-      "slow_caught": 0.07866203241211996,
-      "median_ms_before_slow_threshold": 49.59499999999993,
-      "median_ms_before_end": 68.8
+      "precision": 0.5480038226852857,
+      "slow_caught": 0.08122099744576748,
+      "median_ms_before_slow_threshold": 51.12999999999988,
+      "median_ms_before_end": 72.2
     },
     {
       "T": 10,
       "alerts": 0.05,
-      "precision": 0.3386333957902008,
-      "slow_caught": 0.2522423813621005,
-      "median_ms_before_slow_threshold": 61.110000000000014,
-      "median_ms_before_end": 74.8
+      "precision": 0.3399698632880033,
+      "slow_caught": 0.2529951995356364,
+      "median_ms_before_slow_threshold": 61.51000000000001,
+      "median_ms_before_end": 74.4
     },
     {
       "T": 25,
       "alerts": 0.01,
-      "precision": 0.7321517662902725,
-      "slow_caught": 0.0794374049512416,
-      "median_ms_before_slow_threshold": 18.519999999999946,
-      "median_ms_before_end": 50.4
+      "precision": 0.738248679690304,
+      "slow_caught": 0.08006698266779946,
+      "median_ms_before_slow_threshold": 18.699999999999932,
+      "median_ms_before_end": 50.5
     },
     {
       "T": 25,
       "alerts": 0.05,
-      "precision": 0.5059568038422096,
-      "slow_caught": 0.2751641956960796,
+      "precision": 0.5061633165321668,
+      "slow_caught": 0.27516017834965567,
       "median_ms_before_slow_threshold": 49.2,
-      "median_ms_before_end": 64.9
+      "median_ms_before_end": 64.4
     },
     {
       "T": 50,
       "alerts": 0.01,
-      "precision": 0.83908692222589,
-      "slow_caught": 0.07947771790312527,
+      "precision": 0.8367072543587082,
+      "slow_caught": 0.07932733283521545,
       "median_ms_before_slow_threshold": 22.05,
-      "median_ms_before_end": 34.2
+      "median_ms_before_end": 34.9
     },
     {
       "T": 50,
       "alerts": 0.05,
-      "precision": 0.581489772415394,
-      "slow_caught": 0.27619555224730624,
+      "precision": 0.5812374356388972,
+      "slow_caught": 0.2762181701127201,
       "median_ms_before_slow_threshold": 29.4,
-      "median_ms_before_end": 57.2
+      "median_ms_before_end": 56.3
     }
   ]
 }
