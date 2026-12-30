@@ -17,8 +17,10 @@ plt.rcParams.update({"font.size": 8, "figure.dpi": 200, "axes.spines.top": False
 RED, BLUE, GREY = "#C0392B", "#2F5DA8", "#777777"
 
 
-def save(fig, name):
-    fig.tight_layout(); fig.savefig(FIG / f"{name}.pdf", metadata={"CreationDate": None})
+def save(fig, name, tight=True):
+    if tight:
+        fig.tight_layout()
+    fig.savefig(FIG / f"{name}.pdf", metadata={"CreationDate": None})
     fig.savefig(FIG / f"{name}.png"); plt.close(fig)
 
 
@@ -57,16 +59,16 @@ save(fig, f"other_hours_{tag}")
 
 # 3) Normal against slow requests
 df = pd.read_parquet(f"data/requests_{tag}.parquet")
-names = {"n_calls": "number of calls", "max_fanout": "maximum fan-out", "n_stateful": "stateful calls",
+names = {"n_calls": "number of calls", "max_fanout": "max. fan-out", "n_stateful": "stateful calls",
          "n_hot_services": "hot microservices"}
-fig, axs = plt.subplots(1, len(names), figsize=(7, 1.9))
+fig, axs = plt.subplots(1, len(names), figsize=(3.6, 1.15))      # real size of one IEEE column, so the text stays readable
 for ax, (c, name) in zip(axs, names.items()):
     b = ax.boxplot([df.loc[df.slow == s, c] for s in (0, 1)], showfliers=False, widths=0.6, patch_artist=True,
-                   medianprops=dict(color="black", lw=1.6))
+                   medianprops=dict(color="black", lw=1.2), boxprops=dict(lw=0.7), whiskerprops=dict(lw=0.7), capprops=dict(lw=0.7))
     for box, colour in zip(b["boxes"], ("#E3E3E3", "#E3A49C")):
         box.set_facecolor(colour)
-    ax.set_xticks([1, 2], ["normal", "slow"]); ax.set_title(name, fontsize=8); ax.set_ylim(0)
-save(fig, "slow_vs_normal")
+    ax.set_xticks([1, 2], ["normal", "slow"]); ax.set_title(name, fontsize=6.5); ax.set_ylim(0); ax.tick_params(labelsize=6.5, length=2, pad=1.5)
+fig.tight_layout(pad=0.2, w_pad=0.6, rect=(0, 0, 0.975, 1)); save(fig, "slow_vs_normal", tight=False)
 
 # 4) The models of train.py: mean and standard deviation over the 5 time folds
 r = pd.read_csv(RES / f"cv_{tag}_p95.csv"); s = r.groupby(["features", "model"], sort=False).pr_auc.agg(["mean", "std"])
