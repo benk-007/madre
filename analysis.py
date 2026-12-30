@@ -14,13 +14,10 @@ from pathlib import Path
 import duckdb
 import pandas as pd
 from scipy.stats import spearmanr, mannwhitneyu
-import matplotlib
-matplotlib.use("Agg")
-import matplotlib.pyplot as plt
 
 tag = sys.argv[1] if len(sys.argv) > 1 else "0"
 files = tag.split("-")
-FIG, RES = Path("figures"), Path("results"); FIG.mkdir(exist_ok=True); RES.mkdir(exist_ok=True)
+RES = Path("results"); RES.mkdir(exist_ok=True)
 df = pd.read_parquet(f"data/requests_{tag}.parquet")
 df["lat_norm"] = df["latency_ms"] / df.groupby("service")["latency_ms"].transform("median")
 df["frac_stateful"] = df["n_stateful"] / df["n_calls"]
@@ -66,14 +63,5 @@ print("type of the 20 most over-represented :", lift.head(20).rpctype.value_coun
 print("type of the 20 least over-represented:", lift.tail(20).rpctype.value_counts().to_dict())
 print(lift.head(10)[["rpctype", "in_slow", "in_normal", "lift"]].round(2).to_string())
 
-# ---------- figure: features of slow vs. normal requests ----------
-cols = ["n_calls", "max_fanout", "n_stateful", "n_hot_services"]
-fig, axs = plt.subplots(1, len(cols), figsize=(7, 1.9))
-for ax, c in zip(axs, cols):
-    data = [df.loc[df.slow == 0, c], df.loc[df.slow == 1, c]]
-    ax.boxplot(data, showfliers=False, widths=0.6)
-    ax.set_xticks([1, 2], ["normal", "slow"]); ax.set_title(c, fontsize=8)
-fig.tight_layout(); fig.savefig(FIG / "slow_vs_normal.png", dpi=150); plt.close(fig)
-
 (RES / "analysis.json").write_text(json.dumps(dict(files=files, n=len(df), q1=q1, q2=q2), indent=2, default=float))
-print(f"\n-> {RES}/analysis.json, {RES}/lift_microservices.csv, {FIG}/slow_vs_normal.png")
+print(f"\n-> {RES}/analysis.json, {RES}/lift_microservices.csv")
