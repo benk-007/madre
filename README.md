@@ -4,74 +4,129 @@ Tail latency prediction on Alibaba's microservice traces. MADRE project, M2 Comp
 Authors: Mokhtar BENKIRANE, Samah MOUMEN.
 
 ## Question
-When a user request reaches Alibaba, it triggers a tree of calls between microservices: its **call graph**. Luo et al. (SoCC '21) describe these graphs on average, but they never predict anything for a single request.
+When a user request reaches Alibaba, it triggers a tree of calls between microservices: its **call graph**. Luo et al. (SoCC '21), who released the trace, describe these graphs by classes. We look at each request:
 
-We ask: **from the structure of one request's call graph (size, depth, width, shared and stateful services), can we tell whether this request will be among the slowest of its service?**
+**From the structure of one request's call graph (size, depth, width, shared and stateful services), can we tell whether this request will be among the slowest of its service?**
+
+## Main results
+211 k requests, 5 time-based folds, slow = above the p95 of the service. PR-AUC, mean ± std over the folds. P@1% is the precision of the 1 % most risky requests.
+
+| Features | PR-AUC | P@1% |
+|---|---|---|
+| random | 0.052 | 0.05 |
+| `n_calls` only | 0.092 ± 0.009 | 0.19 |
+| early (2 first tiers) | 0.074 ± 0.008 | 0.20 |
+| `n_calls` + service (fair baseline) | 0.159 ± 0.007 | 0.42 |
+| **full shape (LightGBM)** | **0.187 ± 0.006** | **0.49** |
+| full shape + service | 0.217 ± 0.010 | 0.57 |
+
+Does the shape still add something beyond the size and the service? (LightGBM with a smaller search, so the first line differs slightly from the table above. Intervals: paired bootstrap over 10-second windows.)
+
+| Test | `n_calls` + service | shape + service | Gap [95 % interval] |
+|---|---|---|---|
+| main test (p95) | 0.158 | 0.220 | +0.062 [0.057, 0.066] |
+| requests without trace errors (34 %) | 0.122 | 0.162 | +0.040 [0.031, 0.048] |
+| graphs repaired with CASPER | 0.158 | 0.209 | +0.051 [0.046, 0.055] |
+| slow = above p90 | 0.255 | 0.328 | +0.074 [0.069, 0.078] |
+| slow = above p99 (services with at least 1,000 training requests) | 0.034 | 0.057 | +0.022 [0.015, 0.034] |
+| same model, used 2 h later | 0.149 | 0.200 | +0.051 [0.046, 0.057] |
+| same model, used 4 h later | 0.138 | 0.182 | +0.045 [0.041, 0.048] |
+| same model, used 6 h later | 0.135 | 0.178 | +0.042 [0.037, 0.048] |
+| same model, used 8 h later | 0.128 | 0.164 | +0.036 [0.033, 0.041] |
+| same model, used 10 h later | 0.125 | 0.167 | +0.042 [0.037, 0.046] |
+
+- **What the model is good for.** It ranks a small set of risky requests: half of its top 1 % alerts are slow. It misses about 80 % of the slow requests, mainly small ones whose shape looks normal.
+- **Part of the signal is early.** 10 ms after the start, on requests still running, the calls already issued give 0.258 against 0.123 for the service alone (random: 0.067). Most of it comes from the number of calls so far (0.236).
+- **No single feature explains the gain.** At equal service and equal number of calls, wide graphs are not slower.
+- **Which microservices are called matters more than how they are arranged.** Adding their names gives +0.031; adding the caller-callee pairs and the subtrees of height 1 and 2 on top gives nothing more.
+- **Machine load does not help here**, but the public load tables cover at most 39 % of the microservices of a request.
+- **No sign of leakage.** With training labels shuffled inside each service, the PR-AUC falls to 0.055 (random: 0.052).
+
+The report and the slides give the limits of these results. All detailed metrics are in `results/`, all plots in `figures/`.
 
 ## Data
-[Alibaba Microservices Trace v2021](https://github.com/alibaba/clusterdata/tree/master/cluster-trace-microservices-v2021), table `MSCallGraph`. We use 3 consecutive files (`MSCallGraph_0` to `_2`, about 15 min of traffic, 19 M calls).
+[Alibaba Microservices Trace v2021](https://github.com/alibaba/clusterdata/tree/master/cluster-trace-microservices-v2021). The main results only need three files of the `MSCallGraph` table (about 15 min of traffic, 19 M calls):
 
 ```bash
-mkdir -p MSCallGraph && cd MSCallGraph
+BASE=https://aliopentrace.oss-cn-beijing.aliyuncs.com/v2021MicroservicesTraces
+mkdir -p MSCallGraph
 for i in 0 1 2; do
-  curl -O https://aliopentrace.oss-cn-beijing.aliyuncs.com/v2021MicroservicesTraces/MSCallGraph/MSCallGraph_$i.tar.gz
-  tar -xzf MSCallGraph_$i.tar.gz
+  curl -L $BASE/MSCallGraph/MSCallGraph_$i.tar.gz | tar -xz -C MSCallGraph
 done
-cd ..
+```
+
+The extra checks also use five other periods of the same day (2 to 10 hours later) and two load tables:
+
+```bash
+for i in 24 25 26 48 49 50 72 73 74 96 97 98 120 121 122; do
+  curl -L $BASE/MSCallGraph/MSCallGraph_$i.tar.gz | tar -xz -C MSCallGraph
+done
+mkdir -p MSResource MSRTQps
+curl -L $BASE/MSResource/MSResource_0.tar.gz | tar -xz -C MSResource
+curl -L $BASE/MSRTQps/MSRTQps_0.tar.gz | tar -xz -C MSRTQps
 ```
 
 ## Reproduce
-Python 3.12:
+Python 3.12. On macOS, LightGBM also needs `brew install libomp`.
 
 ```bash
-python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
-.venv/bin/python build_features.py 0 1 2      # 19 M calls -> 211 k requests (about 4 min)
-.venv/bin/python eda.py 0-1-2                 # exploration: graph sizes, depth, latency tail
-.venv/bin/python analysis.py 0-1-2            # Q1 and Q2
-.venv/bin/python train.py 0-1-2 0.95          # Q3, slow = above the p95 of the service
-.venv/bin/python train.py 0-1-2 0.99          # robustness check, slow = above the p99
-.venv/bin/python errors.py 0-1-2               # error analysis (needs train.py 0.95 first)
-.venv/bin/python trace_quality.py 0 1 2       # known trace errors: calls sharing an rpcid
-.venv/bin/python train.py 0-1-2 0.95 clean    # Q3 again without the requests that have such errors
+python3 -m venv .venv && source .venv/bin/activate && pip install -r requirements.txt
+
+# main results
+python build_features.py 0 1 2         # 19 M calls -> 211 k requests (about 4 min)
+python eda.py 0-1-2                    # exploration: graph sizes, depth, latency tail
+python analysis.py 0-1-2               # Q1 and Q2
+python train.py 0-1-2 0.95             # Q3, slow = above the p95 of the service
+python train.py 0-1-2 0.99             # same with the p99
+python errors.py 0-1-2                 # which slow requests are caught or missed
+python trace_quality.py 0 1 2          # known trace errors
+python train.py 0-1-2 0.95 clean       # Q3 without the requests that share an rpcid
+
+# extra experiments
+python check_data.py 0 1 2             # stricter trace checks, and what is visible after 10/25/50 ms
+python experiments.py 0-1-2            # fair baseline, ablations, partial graphs, clean traces
+python experiments.py 0-1-2 --q 0.99 --min-train 1000
+python load_and_time.py cpu 0-1-2      # does CPU load help? (needs MSResource)
+for m in trees labels seeds control lead recent; do python more_checks.py $m 0-1-2; done
+
+# other hours of the day
+for p in "24 25 26" "48 49 50" "72 73 74" "96 97 98" "120 121 122"; do
+  python build_features.py $(echo $p)
+  python load_and_time.py hours 0-1-2 ${p// /-}
+done
+python more_checks.py periods 0-1-2 24-25-26 48-49-50 72-73-74 96-97-98 120-121-122
+python plot_extra.py 0-1-2
+
+# graphs repaired with CASPER (several hours, can be stopped and restarted)
+mkdir -p casper && curl -L -o casper/trace_builder.py \
+  https://raw.githubusercontent.com/docc-lab/casper/main/trace_builder.py
+python rebuild_traces.py 0-1-2
+python more_checks.py repaired 0-1-2
+python train.py 0-1-2r 0.95
 ```
 
-On macOS, LightGBM also needs `brew install libomp`.
+## Files
+| File | What it does |
+|---|---|
+| `build_features.py` | Reads the CSV files with DuckDB and removes duplicated calls (client and server side). Keeps the requests whose root call (`rpcid = 0`) is present, which gives the end-to-end latency and the online service. Computes the structural features and the label. |
+| `eda.py` | Exploration: graph sizes and depths compared with Luo et al., latency tail of each service. |
+| `analysis.py` | Q1: correlation between shape and latency. Q2: slow against normal requests, lift of each microservice. |
+| `train.py` | Q3: time-based cross-validation (5 folds, expanding window, never uses the future). Logistic regression, random forest and LightGBM with random search, on 5 feature sets. |
+| `errors.py` | Which slow requests are caught or missed, by size and by service. |
+| `trace_quality.py`, `check_data.py` | Measure the known errors of the 2021 trace (Huye et al.): several calls under one `rpcid`, missing parents. `check_data.py` also computes the partial graphs. |
+| `experiments.py` | Fair baseline, ablations, partial graphs after 10, 25 and 50 ms, clean traces, tests at equal service and size. |
+| `load_and_time.py` | CPU of the called microservices; one model tested on other hours of the day. |
+| `more_checks.py` | Raw trees, p90 label, random seeds, shuffled labels, time left after an alert, recent load, repaired graphs, training on several periods. |
+| `rebuild_traces.py` | Repairs the graphs with [CASPER](https://github.com/docc-lab/casper), then computes the same features. |
+| `common.py` | Folds, model, metrics and bootstrap shared by the extra checks. |
+| `plot_extra.py` | Figures of the partial graphs and of the other hours. |
+| `check.py` | First look at the raw trace. |
+| `report/`, `slides/` | 3-page IEEE report and defence slides (LaTeX source and PDF). |
 
-## Pipeline
-| Step | File | What it does |
-|---|---|---|
-| 1 | `build_features.py` | Reads the CSV files with DuckDB and removes duplicated calls (client and server side). It keeps requests whose root call (`rpcid = 0`) is present, which gives the end-to-end latency and the online service. It then computes the structural features (full graph, and the first two tiers only) and labels a request as slow if its latency is above the p95 of its service. |
-| 2 | `eda.py` | Exploration: distribution of graph sizes and depths, compared with Luo et al., and the latency tail of each service. |
-| 3 | `analysis.py` | Q1: Spearman correlation between shape and latency (normalised by service). Q2: slow vs. normal requests (Mann-Whitney test), and the lift of each microservice. |
-| 4 | `train.py` | Q3: time-based cross-validation (5 folds, expanding window, the future is never used to predict the past). It compares logistic regression, random forest and LightGBM (random search), on 5 feature sets: `n_calls` only, early (two first tiers), full shape, `n_calls` + service (fair baseline, since slow is defined per service) and full shape + service. Metrics: PR-AUC, ROC-AUC, F1, and the precision of the top 1 % alerts. |
-| 5 | `errors.py` | Error analysis: which slow requests the shape model catches or misses, by request size and by service. |
-| 6 | `trace_quality.py` | Counts the known errors of the 2021 trace (Huye et al., ICPE 2024): several calls logged under the same `rpcid`, and requests whose root row is missing. Lists the affected requests for `train.py ... clean`. |
-| - | `check.py` | First look at the raw trace. |
-| - | `report/` | 3-page IEEE report (LaTeX source and PDF). |
-| - | `slides/` | Defense slides (LaTeX Beamer source and PDF). |
+## About the repaired graphs
+CASPER uses the duplicated rows of the trace to split calls that share an `rpcid` and to add missing parents. We run its `rebuild` mode with one correction: the original code removes the descendants of a call with `startswith("0.1")`, which also matches its siblings `0.10`, `0.11`... The CASPER code has no licence, so it is not copied here.
+The repair changes 67 % of the graphs (54 % get more calls, 12 % fewer) but the average size stays close (43.4 calls before, 41.2 after). It is not perfect: 3 % of the graphs lose more than half of their calls, because CASPER cannot place every call below a shared `rpcid`. The results stay almost the same: full shape 0.184, `n_calls` + service 0.158, full shape + service 0.209 (`train.py 0-1-2r 0.95`).
 
-## Main results
-Best model for each feature set, mean ± std over the 5 time folds (211 k requests). P@1% is the precision of the 1 % most risky requests. "Clean" = the 140 k requests without merged `rpcid`s (see `trace_quality.py`).
-
-| Features | p95: PR-AUC | P@1% | p95, clean: PR-AUC | p99: PR-AUC |
-|---|---|---|---|---|
-| random | 0.052 | 0.05 | 0.054 | 0.012 |
-| `n_calls` only | 0.092 ± 0.009 | 0.19 | 0.093 | 0.026 ± 0.008 |
-| early (2 first tiers) | 0.074 ± 0.008 | 0.20 | 0.092 | 0.028 ± 0.010 |
-| `n_calls` + service | 0.159 ± 0.007 | 0.42 | 0.179 | 0.033 ± 0.007 |
-| **full shape (LightGBM)** | **0.187 ± 0.006** | **0.49** | **0.194** | **0.041 ± 0.008** |
-| full shape + service | 0.217 ± 0.010 | 0.57 | 0.207 | 0.051 ± 0.012 |
-
-Take-away:
-- Call-graph structure is associated with slow requests: the full shape reaches about 3.6× random.
-- It adds information beyond the size of the request relative to its service: full shape + service beats `n_calls` + service in all 5 folds, also on clean requests (the gap is smaller there).
-- The model flags a small set of high-risk requests (half of its top 1 % alerts are slow) but its recall is low (22 %). It catches large slow requests (PR-AUC 0.33 on the largest quarter) and misses small ones, whose shape looks normal.
-- We found little signal in the first two tiers alone, so this is a diagnosis tool rather than an early warning.
-- About a third of the kept requests contain calls logged under the same `rpcid` (Huye et al., ICPE 2024). Rebuilding the graphs with [CASPER](https://github.com/docc-lab/casper) is a natural next step.
-
-The detailed metrics are in `results/` and the plots in `figures/`.
-
-## Reference
-S. Luo et al., *Characterizing Microservice Dependency and Performance: Alibaba Trace Analysis*, ACM SoCC 2021, pp. 412-426. doi:10.1145/3472883.3487003
-
-D. Huye, L. Liu and R. R. Sambasivan, *Systemizing and Mitigating Topological Inconsistencies in Alibaba's Microservice Call-graph Datasets*, ACM/SPEC ICPE 2024. doi:10.1145/3629526.3645043
+## References
+- S. Luo et al., *Characterizing Microservice Dependency and Performance: Alibaba Trace Analysis*, ACM SoCC 2021, pp. 412-426. doi:10.1145/3472883.3487003
+- D. Huye, L. Liu and R. R. Sambasivan, *Systemizing and Mitigating Topological Inconsistencies in Alibaba's Microservice Call-graph Datasets*, ACM/SPEC ICPE 2024. doi:10.1145/3629526.3645043

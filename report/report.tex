@@ -8,7 +8,7 @@
 
 \begin{document}
 
-\title{Can the Shape of a Call Graph Predict Slow Requests?\\
+\title{Can the Shape of a Call Graph Predict Slow Requests?\\[0.5ex]
 \large Tail Latency Prediction on Alibaba's Microservice Traces}
 
 \author{\IEEEauthorblockN{Mokhtar Benkirane and Samah Moumen}
@@ -17,7 +17,7 @@
 \maketitle
 
 \begin{abstract}
-In a microservice system, one user request triggers a tree of calls, its \emph{call graph}, and users mostly notice the few requests that are much slower than the others. The study that released the Alibaba 2021 trace describes these graphs on average, but it never looks at single requests. We ask whether the structure of one request's call graph (size, depth, width, shared and stateful services) tells us if this request will be among the 5\,\% slowest of its service. We rebuild 211\,k call graphs from 19\,M calls and train three models under a time-based cross-validation. With structural features only, LightGBM reaches a PR-AUC of 0.187\,$\pm$\,0.006, 3.6 times the random level. The shape adds information beyond the size of the request relative to its service: it beats a model that knows the number of calls and the service in all 5 folds. Half of its 1\,\% most confident alerts are truly slow, but it misses most slow requests, especially small ones. With the first two tiers of the graph only, we find little signal. Call-graph structure is therefore associated with tail latency, mainly for large requests, but it is not an early warning.
+In a microservice system, one user request triggers a tree of calls, its \emph{call graph}, and users mostly notice the few requests that are much slower than the others. The study that released the Alibaba 2021 trace describes these graphs by classes. We ask whether the structure of one request's call graph (size, depth, width, shared and stateful services) tells us if this request will be among the 5\,\% slowest of its service. We rebuild 211\,k call graphs from 19\,M calls and train three models under a time-based cross-validation. With structural features only, LightGBM reaches a PR-AUC of 0.187\,$\pm$\,0.006, 3.6 times the random level. The shape adds information beyond the number of calls and the service (0.217 vs.\ 0.159), and this gap remains without trace errors, on repaired graphs and up to 10 hours later. Half of the 1\,\% most confident alerts are truly slow, but the model misses about 80\,\% of the slow requests, especially small ones. Part of the signal comes early: 10\,ms after the start, the calls already issued double the PR-AUC of the service alone (0.258 vs.\ 0.123). Call-graph structure can thus rank risky requests, but it cannot detect most slow ones.
 \end{abstract}
 
 \section{Introduction}
@@ -28,27 +28,35 @@ Intuitively, a request that goes through more calls has more chances to hit a sl
 \textbf{Contribution.} We use the structure of \emph{each} request's call graph, without any timing or resource data, to classify whether it will be among the slowest of its own service, and we measure how much of this signal exists before the request ends. We answer three questions: \textbf{(Q1)} is the shape related to latency? \textbf{(Q2)} are shared or stateful microservices more frequent in slow requests? \textbf{(Q3)} how well can a model separate slow requests using structure only, and which features help most?
 
 \section{Background and Related Work}
-Luo et al.~\cite{luo2021alibaba} show that call graph sizes are heavy-tailed, that graphs look like trees, that about 5\,\% of the microservices are shared by more than 90\,\% of the online services, and that Memcached makes up about half of the nodes of large graphs. They also find that end-to-end latency is stable within a class of similar topologies and depends strongly on CPU interference. Earlier work studied microservices on small benchmarks such as DeathStarBench~\cite{gan2019deathstar}. Seer~\cite{gan2019seer} and FIRM~\cite{qiu2020firm} predict or localise QoS violations, but they rely on runtime metrics (queue lengths, CPU usage) of benchmark applications, not on the structure of production call graphs. PERT-GNN~\cite{tam2023pertgnn} and FastPERT~\cite{tam2025fastpert} predict the end-to-end latency of a request on Alibaba traces from its graph and the recent resource usage of microservices. They regress the mean latency; we classify the tail of each service from structure only. Huye et al.~\cite{huye2024casper} show that the 2021 tables contain missing rows and several calls logged under the same \texttt{rpcid}, and propose the CASPER tool to rebuild traces.
+Luo et al.~\cite{luo2021alibaba} show that call graph sizes are heavy-tailed, that graphs look like trees, that about 5\,\% of the microservices are shared by more than 90\,\% of the online services, and that Memcached makes up about half of the nodes of large graphs. They also find that end-to-end latency is stable within a class of similar topologies and depends strongly on CPU interference. Earlier work studied microservices on small benchmarks such as DeathStarBench~\cite{gan2019deathstar}. Seer~\cite{gan2019seer} and FIRM~\cite{qiu2020firm} predict or localise QoS violations, but they rely on runtime metrics (queue lengths, CPU usage) of benchmark applications, not on the structure of production call graphs. PERT-GNN~\cite{tam2023pertgnn} and FastPERT~\cite{tam2025fastpert} predict the end-to-end latency of a request on Alibaba traces from its graph and the recent resource usage of microservices. They predict a latency value and use resource data; we classify the tail of each service from structure only. A recent review~\cite{yu2026review} notes that early warning from partial traces is still little studied. Huye et al.~\cite{huye2024casper} show that the 2021 tables contain missing rows and several calls logged under the same \texttt{rpcid}, and propose the CASPER tool to rebuild traces.
 
 \section{Data and Method}
-\textbf{Data.} We use the MSCallGraph table of the Alibaba Microservices Trace v2021~\cite{alibabatrace}, sampled at 0.5\,\% of the requests. Each row is one call: request id, hierarchical call id (\texttt{rpcid}, e.g. \texttt{0.1.2} is a child of \texttt{0.1}), call type, callee and response time (RT). We read three consecutive files (about 15 minutes, 19.0\,M calls) with DuckDB.
+\textbf{Data.} We use the MSCallGraph table of the Alibaba Microservices Trace v2021~\cite{alibabatrace}, sampled at 0.5\,\% of the requests. Each row is one call: request id, hierarchical call id (\texttt{rpcid}, e.g. \texttt{0.1.2} is a child of \texttt{0.1}), call type, callee and response time (RT). We read three consecutive files (about 15 minutes, 19.0\,M calls) with DuckDB. Five other periods of 15 minutes, 2 to 10 hours later, serve only as extra tests.
 
-\textbf{Cleaning.} RPC calls are logged on both sides with RTs of opposite signs, so we keep one row per (request, \texttt{rpcid}). This removes 4.6\,M duplicates. Only 56\,\% of the 395\,k requests have their root call (\texttt{rpcid}\,=\,0), which gives the end-to-end latency and the online service (entry microservice and interface). In the first file, requests without a root are about half the size of the others (24 vs.\ 45 calls on average) and look like fragments lost to sampling. They cannot be labelled, so we drop them; 42\,\% of them start at \texttt{0.1}, i.e.\ only the root row is missing. We keep the 194 services with at least 100 requests, i.e.\ 211\,384 requests. As in~\cite{luo2021alibaba}, the most common depth is 3, but our mean depth is 6.2 against 4.27, probably because we count depth from the \texttt{rpcid}. Latency is heavy-tailed: for the median service, the p99 is 5.9 times the median latency.
+\textbf{Cleaning.} RPC calls are logged on both sides with RTs of opposite signs, so we keep one row per (request, \texttt{rpcid}). This removes 4.6\,M duplicates. Only 56\,\% of the 395\,k requests have their root call (\texttt{rpcid}\,=\,0), which gives the end-to-end latency and the online service (entry microservice and interface). In the first file, requests without a root are about half the size of the others (24 vs.\ 45 calls on average) and look like fragments lost to sampling. They cannot be labelled, so we drop them. We keep the 194 services with at least 100 requests, i.e.\ 211\,384 requests. As in~\cite{luo2021alibaba}, the most common depth is 3, but our mean depth is 6.2 against 4.27, probably because we count depth from the \texttt{rpcid}. Latency is heavy-tailed: for the median service, the p99 is 5.9 times the median latency.
 
-\textbf{Trace errors.} Following~\cite{huye2024casper}, we count the (request, \texttt{rpcid}) groups whose rows name different callees: 5.2\,\% of the groups, present in 34\,\% of our requests. Our de-duplication merges these calls. We therefore repeat the main experiment on the 140\,k requests without such errors.
+\textbf{Trace errors.} Huye et al.~\cite{huye2024casper} warn about two errors, which we measure. First, 5.2\,\% of the (request, \texttt{rpcid}) groups name different callees; our de-duplication merges these calls, in 34\,\% of our requests. Second, 62\,\% of our requests have a call whose parent row is missing. Only 34\,\% have neither error. We therefore repeat the main test on these clean requests, and on graphs repaired with CASPER.
 
-\textbf{Label.} A request is \emph{slow} if its latency is above the 95th percentile (p95) of its own service (4.9\,\% of the requests). The threshold is computed on training data only. As a robustness check we also use p99.
+\textbf{Label.} A request is \emph{slow} if its latency is above the 95th percentile (p95) of its own service (4.9\,\% of the requests). The threshold is computed on training data only. As robustness checks we also use p90 and p99.
 
-\textbf{Features.} We use no timing information. \emph{Full shape} (15 features): number of calls, depth, distinct microservices, maximum and mean fan-out, calls per type (RPC, Memcached, database, message queue, HTTP, user-defined), stateful calls, calls to and number of hot microservices (top 1\,\% by number of requests), and the share of missing names. \emph{Early} (7 features): the same counts restricted to the first two tiers, a rough proxy for what is known early (these calls can still start late). \emph{Baselines}: number of calls only, and number of calls plus the service. Since \emph{slow} is defined per service, the second one tells whether the shape adds anything beyond the size of the request relative to its service.
+\textbf{Features.} We use no timing information. \emph{Full shape} (15 features): number of calls, depth, distinct microservices, maximum and mean fan-out, calls per type (RPC, Memcached, database, message queue, HTTP, user-defined), stateful calls, calls to and number of hot microservices (top 1\,\% by number of requests), and the share of missing names. \emph{Baselines}: number of calls only, and number of calls plus the service. Since \emph{slow} is defined per service, the second one tells whether the shape adds anything beyond the relative size of the request. \emph{Early}: the counts restricted to the first two tiers and, as a stricter test, the \emph{partial graph}: only the calls started in the first $T$\,ms, on the requests that are still running at $T$ and not yet above their threshold.
 
-\textbf{Models and evaluation.} We compare logistic regression, random forest and LightGBM~\cite{ke2017lightgbm}, whose hyper-parameters are tuned by random search. We sort requests by time, cut them into 6 blocks, and use an expanding-window cross-validation: fold $k$ trains on blocks $0..k$ and tests on block $k{+}1$ (5 folds). Within each fold, the last 20\,\% of the training data serves for early stopping, tuning and the F1 threshold. Since only 5\,\% of the requests are slow, accuracy is meaningless. We report the PR-AUC~\cite{saito2015prauc}, the F1 score and the precision of the 1\,\% highest scores (P@1\%).
+\textbf{Models and evaluation.} We compare logistic regression, random forest and LightGBM~\cite{ke2017lightgbm}, whose hyper-parameters are tuned by random search. We sort requests by time, cut them into 6 blocks, and use an expanding-window cross-validation: fold $k$ trains on blocks $0..k$ and tests on block $k{+}1$ (5 folds). Within each fold, the last 20\,\% of the training data serves for early stopping, tuning and the F1 threshold. Since only 5\,\% of the requests are slow, accuracy is meaningless. We report the PR-AUC~\cite{saito2015prauc}, the F1 score and the precision of the 1\,\% highest scores (P@1\%). Intervals (95\,\%) come from a paired bootstrap over 10-second windows of the test blocks; they do not include the variability due to re-training.
 
 \section{Results}
 \textbf{Q1: shape and latency.} All shape features are positively correlated with the latency normalised by the median of the service: Spearman $\rho$ is 0.15 for the number of calls and the mean fan-out, 0.13 for the maximum fan-out and 0.12 for the depth ($p<10^{-100}$). The link is real but weak, so one feature alone cannot separate slow requests.
 
 \textbf{Q2: stateful and shared services.} Slow requests contain 2.1 times more Memcached calls and 2.5 times more database calls than normal ones (Mann-Whitney, $p<10^{-60}$). However, the \emph{share} of stateful calls is almost the same (0.44 vs.\ 0.41), and the share of calls to hot microservices is even slightly lower (0.74 vs.\ 0.77). Slow requests are mostly \emph{bigger}, not made of a different mix (Fig.~\ref{fig:q2}). A few individual microservices stand out: for three of them, about half of the requests that call them are slow, against 5\,\% on average.
 
-\textbf{Q3: prediction.} Table~\ref{tab:res} and Fig.~\ref{fig:models} summarise the 5 folds. Shape-based models clearly beat the baselines, and LightGBM is the best model. The low standard deviations show that the result is stable over time. With the full shape, LightGBM reaches a PR-AUC 3.6 times above random. Among its 1\,\% most confident alerts, 49\,\% are truly slow, i.e.\ 9 times the base rate, but its recall is only 22\,\% and its ROC-AUC 0.70. \textbf{Fair baseline.} Knowing the number of calls and the service gives 0.159; adding the full shape raises it to 0.217. The shape thus wins in all 5 folds (by 0.05 to 0.07), so it carries more than the relative size. On the 140\,k requests without trace errors, the gap is smaller but still positive in every fold (0.179 vs.\ 0.207). The early features are barely above random. The most useful features (Fig.~\ref{fig:imp}) are the number of calls, RPC calls, the fan-out and calls to hot microservices; since they are correlated, this ranking is indicative only. \textbf{Error analysis.} The model catches slow requests that are large (median of 146 calls) and misses those that look like normal ones (12 calls vs.\ 13). On the largest quarter of the requests its PR-AUC is 0.33 (4.2 times its base rate), against 0.05 (1.5 times) on the smallest quarter. Quality also varies by service: among the 10 largest services, it is about 10 times above random for 3 of them, and less than 2 times for 4 others. With the stricter p99 label, the full shape still beats both baselines (PR-AUC 0.041 vs.\ 0.012 at random, 0.026 for the number of calls and 0.033 with the service), but the gain is small and, with few requests per service, the p99 threshold is noisy.
+\textbf{Q3: prediction.} Table~\ref{tab:res} summarises the 5 folds. Shape-based models beat the size alone, and LightGBM is the best model. Among its 1\,\% most confident alerts, 49\,\% are truly slow, 9 times the base rate, but its mean recall is only 20\,\% and its ROC-AUC 0.70. \textbf{Beyond size.} The number of calls and the service give 0.159; the full shape raises it to 0.217, in all 5 folds. Table~\ref{tab:robust} shows that this gap stays positive in every check: without trace errors, on repaired graphs, with other definitions of slow, and when the model is used 2 to 10 hours after its training. With five random seeds it stays between 0.060 and 0.066. With training labels shuffled inside each service, the score falls close to the random level (0.055), so we see no sign of leakage. The score is lower in the later periods, but newer or more training data help little: on the last one, a model trained just before gives 0.155 and one trained on the five earlier periods 0.176, against 0.166 for ours.
+
+\textbf{Which features?} The features overlap: removing one group from shape + service costs at most 0.008 (size), then 0.005 (depth) and 0.002 (width). Removing the stateful or the hot features changes nothing measurable, so the shared services of Q2 do not help by themselves. At equal service \emph{and} equal number of calls, wide or stateful graphs are not slower (Mantel-Haenszel odds ratios 1.00 and 0.99), and deep ones only slightly (1.19 [1.10, 1.28]). The gain therefore comes from combinations of features, which probably identify a type of request. A last test supports this: adding the \emph{names} of the called microservices raises the PR-AUC by 0.031 [0.026, 0.035], but adding the caller--callee pairs and the subtrees of height 1 and 2 brings nothing more. Such labels bound what a two-layer message-passing graph neural network can distinguish~\cite{xu2019gin}, so \emph{which} microservices are called seems to matter more than how the calls are arranged.
+
+\textbf{How early?} The first two tiers are barely above random (0.074), but they are a poor proxy of time. The partial graph tells another story (Fig.~\ref{fig:early}): after 10\,ms, the shape so far reaches 0.258 against 0.123 for the service alone (+0.135 [0.127, 0.142]) and 0.067 at random. Most of this gain comes from the number of calls already issued (0.236); the other shape features add +0.022 [0.019, 0.024]. If we raise an alert on the 5\,\% most risky of these requests, one alert in three is right (34\,\%), a quarter of all slow requests are caught, and half of those still have about 75\,ms or more to run.
+
+\textbf{Machine load.} We add the CPU usage of the called microservices at the minute of the request (MSResource table), or their response time and call rate in the previous minute (MSRTQps table). Neither improves shape + service ($-$0.002 [$-$0.004, 0.000] and $-$0.004 [$-$0.006, $-$0.002]), even on small requests for the second one. However, these public tables cover only 39\,\% and 25\,\% of the microservices of a request, with one value per minute, so we cannot exclude an effect of the load.
+
+\textbf{Errors.} On the last fold, the model catches large slow requests (median of 146 calls) and misses those that look like normal ones (12 calls vs.\ 13). Its PR-AUC is 0.33 on the largest quarter of the requests (4.2 times the base rate) and 0.05 (1.5 times) on the smallest. Quality also varies by service: among the 10 largest, it is about 10 times above random for 3, and less than 2 times for 4.
 
 \begin{table}[t]
 \centering
@@ -70,18 +78,36 @@ shape + service & LightGBM & 0.217 & 0.24 & 0.57 \\
 \end{tabular}
 \end{table}
 
-\begin{figure}[t]
+\begin{table}[t]
 \centering
-\includegraphics[width=0.92\columnwidth]{pr_auc_models_0-1-2_p95.png}
-\caption{PR-AUC (mean $\pm$ std over 5 time folds) per feature set and model. Dashed line: random classifier.}
-\label{fig:models}
-\end{figure}
+\caption{Does the shape still add something? PR-AUC of $n_{calls}$ + service, of shape + service, and their gap [95\,\% interval]. LightGBM with a smaller search than in Table~\ref{tab:res}.}
+\label{tab:robust}
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{lccc}
+\toprule
+Test & $n_{calls}$+svc & shape+svc & gap \\
+\midrule
+main test (p95) & 0.158 & 0.220 & +0.062 [0.057, 0.066] \\
+no trace error (34\,\%) & 0.122 & 0.162 & +0.040 [0.031, 0.048] \\
+repaired (CASPER) & 0.158 & 0.209 & +0.051 [0.046, 0.055] \\
+slow = above p90 & 0.255 & 0.328 & +0.074 [0.069, 0.078] \\
+slow = above p99$^*$ & 0.034 & 0.057 & +0.022 [0.015, 0.034] \\
+\midrule
+used 2\,h later & 0.149 & 0.200 & +0.051 [0.046, 0.057] \\
+used 4\,h later & 0.138 & 0.182 & +0.045 [0.041, 0.048] \\
+used 6\,h later & 0.135 & 0.178 & +0.042 [0.037, 0.048] \\
+used 8\,h later & 0.128 & 0.164 & +0.036 [0.033, 0.041] \\
+used 10\,h later & 0.125 & 0.167 & +0.042 [0.037, 0.046] \\
+\bottomrule
+\multicolumn{4}{l}{\footnotesize $^*$ services with at least 1\,000 training requests; random = 0.010.}
+\end{tabular}
+\end{table}
 
 \begin{figure}[t]
 \centering
-\includegraphics[width=0.7\columnwidth]{feature_importance_0-1-2_p95.png}
-\caption{Feature importance (share of total gain) of LightGBM on the full shape (last fold).}
-\label{fig:imp}
+\includegraphics[width=0.86\columnwidth]{early_signal_0-1-2.png}
+\caption{Partial graphs: PR-AUC when the model only sees the calls started so far, on the requests still running (mean over 5 folds).}
+\label{fig:early}
 \end{figure}
 
 \begin{figure}[t]
@@ -92,29 +118,31 @@ shape + service & LightGBM & 0.217 & 0.24 & 0.57 \\
 \end{figure}
 
 \section{Discussion and Conclusion}
-\textbf{Take-home message.} The structure of a request's call graph is associated with tail latency beyond its size, mainly for large requests and in some services. It flags a small set of high-risk requests but misses most slow ones, and we found little of this signal in the first tiers.
+\textbf{Take-home message.} The structure of a request's call graph is associated with tail latency beyond its size. It flags a small set of high-risk requests, partly after only 10\,ms, but it misses most slow ones, mainly the small ones.
 
-\textbf{Practical meaning.} The model is a ranking tool for diagnosis rather than an early-warning system. When an operator investigates tail latency, ranking requests by structural risk directly points to large requests and to a few suspicious microservices. Small requests that are slow must be explained by something else, most likely the load on the machines. Half of the top 1\,\% of alerts are real slow requests.
+\textbf{Practical meaning.} The model is a ranking tool: an operator who can inspect or protect only 1\,\% of the requests would find a slow one every second time. It cannot replace latency monitoring, since small slow requests look normal and must be explained by something else.
 
-\textbf{Limitations.} (1) We use 15 minutes out of 12 hours of trace, so daily patterns are not covered. (2) 44\,\% of the requests have no root and are dropped; they are about half as large, so our sample favours larger requests. (3) We merge calls that share an \texttt{rpcid}; the result holds on clean requests, but rebuilding the graphs with CASPER~\cite{huye2024casper} would be better. (4) Calls cannot be linked to containers or machines, so we ignore the CPU interference that Luo et al.\ identify as a main cause of slowness. This probably explains a large part of what our model misses, especially at p99. (5) Hot microservices are defined on the whole period, a small leak of test data. (6) Slowness can cause retries that add calls, so the link between shape and latency is not causal.
+\textbf{Limitations.} (1) All data come from 10 hours of one day. (2) 44\,\% of the requests have no root and are dropped; they are about half as large, so our sample favours larger requests. (3) CASPER cannot place all the calls below a shared \texttt{rpcid}: 3\,\% of the repaired graphs lose more than half of their calls. (4) Load data is partial, and Luo et al.\ identify CPU interference as a main cause of slowness. (5) Hot microservices are defined on the whole period, a small leak of test data; removing them does not change the result. (6) Slowness can cause retries that add calls, so the link is not causal, and the partial-graph test is offline: a real system would also need time to collect the calls.
 
-\textbf{Next steps.} We plan to add the resource usage of each microservice at the time of the call (MSResource table), to use the partial graph at several moments of the request to estimate how early a prediction becomes useful, and to test graph neural networks on the raw trees.
+\textbf{Next steps.} We would study several days to follow changes of the services, learn the role of each microservice instead of counting calls, and measure the cost and benefit of acting on an early alert.
 
 Code, figures and instructions to reproduce all results: \url{https://github.com/benk-007/madre}.
 
 \bibliographystyle{IEEEtran}
 \begin{thebibliography}{99}
-\bibitem{luo2021alibaba} S.~Luo, H.~Xu, C.~Lu, K.~Ye, G.~Xu, L.~Zhang, Y.~Ding, J.~He, and C.~Xu, ``Characterizing microservice dependency and performance: Alibaba trace analysis,'' in \emph{Proc. ACM SoCC}, 2021, pp. 412--426.
 \bibitem{dean2013tail} J.~Dean and L.~A. Barroso, ``The tail at scale,'' \emph{Commun. ACM}, vol.~56, no.~2, pp. 74--80, 2013.
-\bibitem{alibabatrace} Alibaba Group, ``Alibaba cluster trace program: microservices trace v2021,'' \url{https://github.com/alibaba/clusterdata}, 2021.
+\bibitem{luo2021alibaba} S.~Luo, H.~Xu, C.~Lu, K.~Ye, G.~Xu, L.~Zhang, Y.~Ding, J.~He, and C.~Xu, ``Characterizing microservice dependency and performance: Alibaba trace analysis,'' in \emph{Proc. ACM SoCC}, 2021, pp. 412--426.
 \bibitem{gan2019deathstar} Y.~Gan \emph{et al.}, ``An open-source benchmark suite for microservices and their hardware-software implications for cloud \& edge systems,'' in \emph{Proc. ASPLOS}, 2019.
 \bibitem{gan2019seer} Y.~Gan \emph{et al.}, ``Seer: Leveraging big data to navigate the complexity of performance debugging in cloud microservices,'' in \emph{Proc. ASPLOS}, 2019.
 \bibitem{qiu2020firm} H.~Qiu \emph{et al.}, ``FIRM: An intelligent fine-grained resource management framework for SLO-oriented microservices,'' in \emph{Proc. USENIX OSDI}, 2020.
-\bibitem{ke2017lightgbm} G.~Ke \emph{et al.}, ``LightGBM: A highly efficient gradient boosting decision tree,'' in \emph{Proc. NeurIPS}, 2017.
-\bibitem{tam2023pertgnn} D.~S.~H. Tam, Y.~Liu, H.~Xu, S.~Xie, and W.~C. Lau, ``PERT-GNN: Latency prediction for microservice-based cloud-native applications via graph neural networks,'' in \emph{Proc. ACM KDD}, 2023.
-\bibitem{tam2025fastpert} D.~S.~H. Tam, H.~Xu, Y.~Liu, S.~Xie, and W.~C. Lau, ``FastPERT: Towards fast microservice application latency prediction via structural inductive bias over PERT networks,'' in \emph{Proc. AAAI}, 2025.
+\bibitem{tam2023pertgnn} D.~S.~H. Tam, Y.~Liu, H.~Xu, S.~Xie, and W.~C. Lau, ``PERT-GNN: Latency prediction for microservice-based cloud-native applications via graph neural networks,'' in \emph{Proc. ACM KDD}, 2023, pp. 2155--2165.
+\bibitem{tam2025fastpert} D.~S.~H. Tam, H.~Xu, Y.~Liu, S.~Xie, and W.~C. Lau, ``FastPERT: Towards fast microservice application latency prediction via structural inductive bias over PERT networks,'' in \emph{Proc. AAAI}, vol.~39, no.~19, 2025, pp. 20787--20795.
+\bibitem{yu2026review} M.~Yu \emph{et al.}, ``From distributed tracing to proactive SLO management: A mini-review of trace-driven performance prediction for cloud-native microservices,'' \emph{Front. Comput. Sci.}, vol.~8, 2026.
 \bibitem{huye2024casper} D.~Huye, L.~Liu, and R.~R. Sambasivan, ``Systemizing and mitigating topological inconsistencies in Alibaba's microservice call-graph datasets,'' in \emph{Proc. ACM/SPEC ICPE}, 2024.
+\bibitem{alibabatrace} Alibaba Group, ``Alibaba cluster trace program: microservices trace v2021,'' \url{https://github.com/alibaba/clusterdata}, 2021.
+\bibitem{ke2017lightgbm} G.~Ke \emph{et al.}, ``LightGBM: A highly efficient gradient boosting decision tree,'' in \emph{Proc. NeurIPS}, 2017.
 \bibitem{saito2015prauc} T.~Saito and M.~Rehmsmeier, ``The precision-recall plot is more informative than the ROC plot when evaluating binary classifiers on imbalanced datasets,'' \emph{PLoS ONE}, vol.~10, no.~3, 2015.
+\bibitem{xu2019gin} K.~Xu, W.~Hu, J.~Leskovec, and S.~Jegelka, ``How powerful are graph neural networks?'' in \emph{Proc. ICLR}, 2019.
 \end{thebibliography}
 
 \end{document}
