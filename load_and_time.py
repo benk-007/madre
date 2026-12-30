@@ -3,7 +3,7 @@
 G. load        : average CPU of the called microservices (MSResource, one value per container and
                  per minute) at the start of the request. Does it add anything to the shape?
                  MSResource covers one cluster only, so we first measure how many calls it covers.
-H. other hour  : train on the first period, test on a period 6 hours later.
+H. other hour  : train on the first period, test on a later one (2 to 10 hours later).
 
 Same models, folds and training-only thresholds as train.py; intervals are a paired bootstrap over
 10-second windows of the test blocks.

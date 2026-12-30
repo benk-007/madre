@@ -12,7 +12,7 @@ S. Luo, H. Xu, C. Lu, K. Ye, G. Xu, L. Zhang, Y. Ding, J. He, C. Xu. *Characteri
 
 ## What they say about latency (Section 5.2)
 - End-to-end response times are stable among graphs of similar topology and vary a lot across topologies (InfoGraph clustering, intra- vs. inter-cluster variance).
-  This result is **aggregated per class of graphs**; there is no per-request prediction. That gap is our contribution.
+  This result is **aggregated per class of graphs**; the paper does not judge single requests. Later work does (PERT-GNN, KDD '23, predicts a latency value and also uses resource data). We classify the tail of each service from the structure only, and we measure how early the signal appears.
 - Response time is much more sensitive to CPU interference than to memory interference: a host CPU utilisation of 30 % degrades the average RT by 20 % compared with 10 %.
   This is our main limitation: the shape does not explain everything, and the machine load matters too.
 - Section 3 notes that deep-learning models taking the whole graph as input overfit, because large graphs with an RT violation are rare.

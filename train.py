@@ -2,7 +2,7 @@
 
 Input  : data/requests_<tag>.parquet  (1 row = 1 request, output of build_features.py)
 Output : results/cv_<tag>_p<q>.csv / .json + figures/*_<tag>_p<q>.png
-Usage  : ~/madre-venv/bin/python train.py 0-1-2 [0.95|0.99] [clean]
+Usage  : python train.py 0-1-2 [0.95|0.99] [clean]
          "clean" drops the requests with merged rpcids found by trace_quality.py
 
 Method
